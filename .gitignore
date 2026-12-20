@@ -1,0 +1,33 @@
+# Gradle & Build
+.gradle/
+.kotlin/
+build/
+*/build/
+*/*/build/
+build-logic/.gradle/
+build-logic/.kotlin/
+build-logic/build/
+build-logic/*/build/
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+local.properties
+captures/
+.cxx/
+.navigation/
+.externalNativeBuild/
+
+# Keystores & Artifacts
+keystore.properties
+keystore/
+*.jks
+*.keystore
+*.apk
+*.ap_
+*.aab
+*.dex
+
+# OS
+.DS_Store
+Thumbs.db
