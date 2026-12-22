@@ -1,5 +1,7 @@
 package com.aether.player.feature.settings
 
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -12,9 +14,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,6 +46,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -113,7 +118,7 @@ fun SettingsScreen(
             start = if (isGlass) 16.dp else 20.dp,
             end = if (isGlass) 16.dp else 20.dp,
             top = 10.dp + chromeInsets.calculateTopPadding(),
-            bottom = if (isGlass) chromeInsets.calculateBottomPadding() + 20.dp else 96.dp,
+            bottom = chromeInsets.calculateBottomPadding() + 20.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(if (isGlass) 14.dp else 16.dp),
     ) {
@@ -146,24 +151,30 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     DesignStylePreviewCard(
                         style = UiDesignStyle.SOLID,
                         title = "纯色极简",
-                        subtitle = "经典停靠底栏 · 清晰纯色卡片",
+                        subtitle = "停靠底栏 · 纯色清晰卡片",
                         selected = preferences.uiDesignStyle == UiDesignStyle.SOLID,
                         onClick = { viewModel.setUiDesignStyle(UiDesignStyle.SOLID) },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
                     )
                     DesignStylePreviewCard(
                         style = UiDesignStyle.LIQUID_GLASS,
                         title = "液态玻璃",
-                        subtitle = "光学透镜折射 · 棱镜色散 · 顶部渐进模糊",
+                        subtitle = "光学折射 · 顶部渐进模糊",
                         selected = preferences.uiDesignStyle == UiDesignStyle.LIQUID_GLASS,
                         onClick = { viewModel.setUiDesignStyle(UiDesignStyle.LIQUID_GLASS) },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
                     )
                 }
                 Spacer(modifier = Modifier.height(14.dp))
@@ -353,19 +364,37 @@ fun SettingsScreen(
 
         // 6. Live Pluggable Architecture Diagnostics
         item {
+            val appVersionName = remember(context) {
+                runCatching {
+                    val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        context.packageManager.getPackageInfo(
+                            context.packageName,
+                            PackageManager.PackageInfoFlags.of(0),
+                        )
+                    } else {
+                        @Suppress("DEPRECATION")
+                        context.packageManager.getPackageInfo(context.packageName, 0)
+                    }
+                    info.versionName
+                }.getOrNull()?.takeIf { it.isNotBlank() } ?: "1.2.6"
+            }
+            val aboutContent: @Composable ColumnScope.() -> Unit = {
+                Text("版本：AetherPlayer v$appVersionName", style = MaterialTheme.typography.titleSmall)
+                Text("播放引擎 (${state.plugins.engines.size})：${state.plugins.engines.joinToString(" / ")}", style = MaterialTheme.typography.bodyMedium)
+                Text("数据源插件 (${state.plugins.dataSources.size})：${state.plugins.dataSources.joinToString(" / ")}", style = MaterialTheme.typography.bodyMedium)
+                Text("DSP 插件 (${state.plugins.dspEffects.size})：${state.plugins.dspEffects.joinToString(" / ")}", style = MaterialTheme.typography.bodyMedium)
+                Text("歌词源 (${state.plugins.lyricsProviders.size})：${state.plugins.lyricsProviders.joinToString(" → ")}", style = MaterialTheme.typography.bodyMedium)
+                Text("字幕源 (${state.plugins.subtitleProviders.size})：${state.plugins.subtitleProviders.joinToString(" → ")}", style = MaterialTheme.typography.bodyMedium)
+            }
             SettingsSectionContainer(
                 title = "已挂载插件与关于 AetherPlayer",
                 showBottomDivider = false,
             ) {
                 if (isGlass) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("版本：AetherPlayer v1.2.5（Apple 级液态玻璃物理折射版）", style = MaterialTheme.typography.titleSmall)
-                        Text("播放引擎 (${state.plugins.engines.size})：${state.plugins.engines.joinToString(" / ")}", style = MaterialTheme.typography.bodyMedium)
-                        Text("数据源插件 (${state.plugins.dataSources.size})：${state.plugins.dataSources.joinToString(" / ")}", style = MaterialTheme.typography.bodyMedium)
-                        Text("DSP 插件 (${state.plugins.dspEffects.size})：${state.plugins.dspEffects.joinToString(" / ")}", style = MaterialTheme.typography.bodyMedium)
-                        Text("歌词源 (${state.plugins.lyricsProviders.size})：${state.plugins.lyricsProviders.joinToString(" → ")}", style = MaterialTheme.typography.bodyMedium)
-                        Text("字幕源 (${state.plugins.subtitleProviders.size})：${state.plugins.subtitleProviders.joinToString(" → ")}", style = MaterialTheme.typography.bodyMedium)
-                    }
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        content = aboutContent,
+                    )
                 } else {
                     Card(
                         shape = RoundedCornerShape(16.dp),
@@ -374,14 +403,8 @@ fun SettingsScreen(
                         Column(
                             modifier = Modifier.padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text("版本：AetherPlayer v1.2.5（Apple 级液态玻璃物理折射版）", style = MaterialTheme.typography.titleSmall)
-                            Text("播放引擎 (${state.plugins.engines.size})：${state.plugins.engines.joinToString(" / ")}", style = MaterialTheme.typography.bodyMedium)
-                            Text("数据源插件 (${state.plugins.dataSources.size})：${state.plugins.dataSources.joinToString(" / ")}", style = MaterialTheme.typography.bodyMedium)
-                            Text("DSP 插件 (${state.plugins.dspEffects.size})：${state.plugins.dspEffects.joinToString(" / ")}", style = MaterialTheme.typography.bodyMedium)
-                            Text("歌词源 (${state.plugins.lyricsProviders.size})：${state.plugins.lyricsProviders.joinToString(" → ")}", style = MaterialTheme.typography.bodyMedium)
-                            Text("字幕源 (${state.plugins.subtitleProviders.size})：${state.plugins.subtitleProviders.joinToString(" → ")}", style = MaterialTheme.typography.bodyMedium)
-                        }
+                            content = aboutContent,
+                        )
                     }
                 }
             }

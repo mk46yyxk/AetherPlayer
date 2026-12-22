@@ -93,6 +93,7 @@ import com.aether.player.core.designsystem.component.AetherAdaptiveSearchField
 import com.aether.player.core.designsystem.component.AetherGlassIconButton
 import com.aether.player.core.designsystem.component.AetherGlassIntensity
 import com.aether.player.core.designsystem.component.AppleLiquidGlassBox
+import com.aether.player.core.designsystem.component.AudioQualityMicroBadge
 import com.aether.player.core.designsystem.component.EmptyLibraryState
 import com.aether.player.core.designsystem.component.LocalBackdropState
 import com.aether.player.core.designsystem.component.QualityBadge
@@ -192,7 +193,7 @@ fun MusicLibraryScreen(
     val isGlass = isLiquidGlassStyle
     val chromeInsets = LocalFloatingChromeInsets.current
     val listTopPadding = if (isGlass) chromeInsets.calculateTopPadding() else 0.dp
-    val listBottomPadding = if (isGlass) chromeInsets.calculateBottomPadding() + 18.dp else 96.dp
+    val listBottomPadding = chromeInsets.calculateBottomPadding() + 18.dp
     val trackListState = rememberLazyListState()
     val locateFabHaze = rememberHazeState()
     val locateFabBackdrop = rememberAetherBackdropState()
@@ -298,18 +299,18 @@ fun MusicLibraryScreen(
                 }
             }
 
-            if (isGlass && uiState.tracks.isNotEmpty() &&
+            if (uiState.tracks.isNotEmpty() &&
                 !(uiState.selectedTab == MusicLibraryTab.PLAYLISTS && uiState.selectedPlaylistId == null) &&
                 !((uiState.selectedTab == MusicLibraryTab.ALBUMS ||
                     uiState.selectedTab == MusicLibraryTab.ARTISTS ||
                     uiState.selectedTab == MusicLibraryTab.FOLDERS) && uiState.selectedGroupTitle == null)
             ) {
-                // Clean quick shuffle + count bar inspired by modern minimalist music players
+                // Clean quick shuffle + count bar across both Liquid Glass & Solid styles
                 val (shuffleLaunchModifier, captureShuffleOrigin) = rememberWindowLaunchAnchor(cornerRadius = 24.dp)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(
@@ -715,7 +716,7 @@ private fun PlaylistsSection(
                     start = 16.dp,
                     end = 16.dp,
                     top = 4.dp,
-                    bottom = if (isGlass) chromeInsets.calculateBottomPadding() + 18.dp else 96.dp,
+                    bottom = chromeInsets.calculateBottomPadding() + 18.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -857,13 +858,13 @@ private fun AudioTrackRow(
                     onClick()
                 },
             )
-            .padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = 16.dp, end = 6.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(50.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .size(48.dp)
+                .clip(RoundedCornerShape(10.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center,
         ) {
@@ -893,41 +894,37 @@ private fun AudioTrackRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(3.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 if (track.cueStartMs != null) {
-                    QualityBadge(
+                    AudioQualityMicroBadge(
                         text = "CUE",
-                        containerColor = AetherHdrCyan.copy(alpha = 0.2f),
-                        contentColor = AetherHdrCyan,
+                        isHiRes = false,
+                        isLossless = true,
                     )
                 }
-                if (track.qualityBadge.isNotBlank()) {
-                    QualityBadge(
-                        text = track.qualityBadge,
-                        containerColor = if (track.isHiRes) {
-                            AetherHiResGold.copy(alpha = 0.22f)
-                        } else {
-                            MaterialTheme.colorScheme.secondaryContainer
-                        },
-                        contentColor = if (track.isHiRes) {
-                            AetherHiResGold
-                        } else {
-                            MaterialTheme.colorScheme.onSecondaryContainer
-                        },
+                if (track.compactQualityBadge.isNotBlank()) {
+                    AudioQualityMicroBadge(
+                        text = track.compactQualityBadge,
+                        isHiRes = track.isHiRes,
+                        isLossless = track.isLossless,
                     )
                 }
                 val subtitle = listOf(track.artist, track.album)
                     .filter { it.isNotBlank() }
-                    .joinToString(" · ")
+                    .joinToString(" - ")
                     .ifBlank { "未知艺术家" }
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (isCurrent) {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
@@ -937,22 +934,34 @@ private fun AudioTrackRow(
 
         Text(
             text = MediaFormatters.formatDuration(track.durationMs),
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 6.dp),
+            modifier = Modifier.padding(start = 6.dp, end = 2.dp),
         )
 
-        IconButton(onClick = onToggleFavorite) {
+        IconButton(
+            onClick = onToggleFavorite,
+            modifier = Modifier.size(36.dp),
+        ) {
             Icon(
                 imageVector = if (track.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                 contentDescription = "收藏",
                 tint = if (track.isFavorite) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
             )
         }
 
         Box {
-            IconButton(onClick = { menuExpanded = true }) {
-                Icon(Icons.Rounded.MoreVert, contentDescription = "更多操作")
+            IconButton(
+                onClick = { menuExpanded = true },
+                modifier = Modifier.size(34.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "更多操作",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
             }
             DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                 DropdownMenuItem(

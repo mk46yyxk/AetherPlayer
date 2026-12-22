@@ -35,6 +35,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -292,11 +294,15 @@ fun AetherAppShell(
 
             val solidTopLevelPadding = PaddingValues(
                 top = measuredTopBarDp,
+                bottom = 0.dp,
+            )
+            val solidFloatingBottomInsets = PaddingValues(
+                top = 0.dp,
                 bottom = measuredBottomBarDp,
             )
 
             CompositionLocalProvider(
-                LocalFloatingChromeInsets provides PaddingValues(0.dp),
+                LocalFloatingChromeInsets provides solidFloatingBottomInsets,
                 LocalHazeState provides null,
                 LocalBackdropState provides null,
             ) {
@@ -368,7 +374,19 @@ fun AetherAppShell(
                                 }
                             },
                     ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color.Transparent,
+                                            MaterialTheme.colorScheme.background.copy(alpha = 0.94f),
+                                            MaterialTheme.colorScheme.surfaceContainer,
+                                        ),
+                                    ),
+                                ),
+                        ) {
                             AnimatedVisibility(
                                 visible = activeMedia != null,
                                 enter = slideInVertically(tween(240, easing = AetherEmphasizedDecelerate)) { it / 2 } + fadeIn(tween(200)),
@@ -437,10 +455,12 @@ private fun AetherMiniPlayerHost(
         }
     }
     val badge = when (activeMedia) {
-        is PlayableMedia.Audio -> activeMedia.track.qualityBadge
+        is PlayableMedia.Audio -> activeMedia.track.compactQualityBadge
         is PlayableMedia.Video -> activeMedia.item.videoCodec
         is PlayableMedia.External -> if (activeEngineId == EngineId.MPV) "MPV" else null
     }
+    val isHiResBadge = (activeMedia as? PlayableMedia.Audio)?.track?.isHiRes == true
+    val isLosslessBadge = (activeMedia as? PlayableMedia.Audio)?.track?.isLossless == true
     val progress = if (playbackState.durationMs > 0L) {
         playbackState.positionMs.toFloat() / playbackState.durationMs.toFloat()
     } else {
@@ -464,6 +484,8 @@ private fun AetherMiniPlayerHost(
         title = activeMedia.title,
         subtitle = subtitle,
         badge = badge,
+        isHiResBadge = isHiResBadge,
+        isLosslessBadge = isLosslessBadge,
         isPlaying = playbackState.isPlaying,
         progress = progress,
         onTogglePlayPause = onTogglePlayPause,

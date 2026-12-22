@@ -45,12 +45,13 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SelectableChipColors
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -442,6 +443,7 @@ fun LiquidGlassProgressiveTopBar(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -498,18 +500,20 @@ fun AetherAdaptiveCard(
     }
 
     if (isLiquidGlassStyle) {
-        Column(
-            modifier = modifier
-                .then(pressModifier)
-                .liquidGlassSurface(
-                    shape = glassShape,
-                    intensity = glassIntensity,
-                    tintColor = glassTintColor,
-                    useDynamicBackdrop = useDynamicBackdrop,
-                )
-                .then(clickModifier),
-            content = content,
-        )
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+            Column(
+                modifier = modifier
+                    .then(pressModifier)
+                    .liquidGlassSurface(
+                        shape = glassShape,
+                        intensity = glassIntensity,
+                        tintColor = glassTintColor,
+                        useDynamicBackdrop = useDynamicBackdrop,
+                    )
+                    .then(clickModifier),
+                content = content,
+            )
+        }
     } else {
         Card(
             modifier = modifier
@@ -579,12 +583,16 @@ fun AetherGlassIconButton(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,
             ) {
-                content()
+                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                    content()
+                }
             }
         }
     } else {
         IconButton(onClick = onClick, enabled = enabled, modifier = modifier) {
-            content()
+            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                content()
+            }
         }
     }
 }
@@ -600,28 +608,31 @@ fun AetherAdaptiveSearchField(
     placeholder: String,
     modifier: Modifier = Modifier,
 ) {
-    if (!isLiquidGlassStyle) {
-        OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
-            placeholder = { Text(placeholder) },
-            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-            singleLine = true,
-            shape = RoundedCornerShape(24.dp),
-            modifier = modifier,
-        )
-        return
-    }
-
-    Row(
-        modifier = modifier
+    val isGlass = isLiquidGlassStyle
+    val fieldModifier = if (isGlass) {
+        modifier
             .height(44.dp)
             .liquidGlassSurface(
                 shape = RoundedCornerShape(22.dp),
                 intensity = AetherGlassIntensity.SUBTLE,
                 useDynamicBackdrop = false,
             )
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 14.dp)
+    } else {
+        modifier
+            .height(44.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(
+                width = 0.75.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+                shape = RoundedCornerShape(22.dp),
+            )
+            .padding(horizontal = 14.dp)
+    }
+
+    Row(
+        modifier = fieldModifier,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -1059,8 +1070,8 @@ fun SolidDraggableNavigationBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 10.dp, vertical = 8.dp)
-                .height(58.dp),
+                .padding(horizontal = 12.dp, vertical = 7.dp)
+                .height(54.dp),
         ) {
             val slotWidth = maxWidth / destinations.size
             val slotWidthPx = with(density) { slotWidth.toPx() }.coerceAtLeast(1f)
@@ -1092,13 +1103,13 @@ fun SolidDraggableNavigationBar(
                     .offset(x = pillOffset)
                     .width(slotWidth)
                     .fillMaxHeight()
-                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                    .padding(horizontal = 6.dp, vertical = 3.dp)
                     .graphicsLayer {
                         scaleX = indicatorScaleX
                         scaleY = indicatorScaleY
                     }
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(MaterialTheme.colorScheme.secondaryContainer),
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer),
             )
 
             Row(
@@ -1172,7 +1183,7 @@ fun SolidDraggableNavigationBar(
                     val isActive = idx == activeVisualIndex
                     val tint by animateColorAsState(
                         targetValue = if (isActive) {
-                            MaterialTheme.colorScheme.onSecondaryContainer
+                            MaterialTheme.colorScheme.onPrimaryContainer
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },

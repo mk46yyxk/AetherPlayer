@@ -95,6 +95,7 @@ import com.aether.player.core.common.format.MediaFormatters
 import com.aether.player.core.designsystem.component.AetherAmbientBackdrop
 import com.aether.player.core.designsystem.component.AetherGlassIconButton
 import com.aether.player.core.designsystem.component.AetherGlassIntensity
+import com.aether.player.core.designsystem.component.AetherSlimSlider
 import com.aether.player.core.designsystem.component.AppleLiquidGlassBox
 import com.aether.player.core.designsystem.component.LocalBackdropState
 import com.aether.player.core.designsystem.component.QualityBadge
@@ -103,6 +104,8 @@ import com.aether.player.core.designsystem.component.liquidGlassSurface
 import com.aether.player.core.designsystem.component.rememberAetherBackdropState
 import com.aether.player.core.designsystem.component.rememberWindowLaunchAnchor
 import com.aether.player.core.designsystem.theme.AetherHiResGold
+import com.aether.player.core.designsystem.theme.AetherHiResGoldLight
+import com.aether.player.core.designsystem.theme.LocalIsDarkTheme
 import com.aether.player.core.designsystem.theme.isLiquidGlassStyle
 import com.aether.player.core.model.AudioSignalPath
 import com.aether.player.core.model.LyricsDocument
@@ -192,29 +195,65 @@ fun MusicPlayerScreen(
                 .padding(horizontal = if (isGlass) 16.dp else 20.dp, vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Top bar
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+            // Top bar: pixel-exact centered title regardless of asymmetric left/right action counts
+            val isDark = LocalIsDarkTheme.current
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp),
             ) {
-                AetherGlassIconButton(onClick = onBack, useDynamicBackdrop = true) {
-                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "收起播放页")
+                AetherGlassIconButton(
+                    onClick = onBack,
+                    useDynamicBackdrop = true,
+                    modifier = Modifier.align(Alignment.CenterStart),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = "收起播放页",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
                 }
-                if (isGlass) {
-                    AppleLiquidGlassBox(
-                        shape = RoundedCornerShape(50),
-                        cornerRadius = 22.dp,
-                        intensity = AetherGlassIntensity.SUBTLE,
-                        useDynamicBackdrop = true,
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                Box(modifier = Modifier.align(Alignment.Center)) {
+                    if (isGlass) {
+                        AppleLiquidGlassBox(
+                            shape = RoundedCornerShape(50),
+                            cornerRadius = 22.dp,
+                            intensity = AetherGlassIntensity.SUBTLE,
+                            useDynamicBackdrop = true,
                         ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                            ) {
+                                Text(
+                                    text = "NOW PLAYING",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                                if (sleepTimer.isActive) {
+                                    val timerLabel = if (sleepTimer.stopAtEndOfTrack) {
+                                        "播完当前曲目后停止"
+                                    } else {
+                                        "定时 ${MediaFormatters.formatDuration(sleepTimer.remainingMs)}"
+                                    }
+                                    Text(
+                                        text = timerLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = "NOW PLAYING",
-                                style = MaterialTheme.typography.labelLarge,
+                                text = "正在播放",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
                             )
                             if (sleepTimer.isActive) {
                                 val timerLabel = if (sleepTimer.stopAtEndOfTrack) {
@@ -226,28 +265,16 @@ fun MusicPlayerScreen(
                                     text = timerLabel,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
                                 )
                             }
                         }
                     }
-                } else {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(text = "正在播放", style = MaterialTheme.typography.titleMedium)
-                        if (sleepTimer.isActive) {
-                            val timerLabel = if (sleepTimer.stopAtEndOfTrack) {
-                                "播完当前曲目后停止"
-                            } else {
-                                "定时 ${MediaFormatters.formatDuration(sleepTimer.remainingMs)}"
-                            }
-                            Text(
-                                text = timerLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(if (isGlass) 8.dp else 0.dp)) {
+                Row(
+                    modifier = Modifier.align(Alignment.CenterEnd),
+                    horizontalArrangement = Arrangement.spacedBy(if (isGlass) 8.dp else 0.dp),
+                ) {
                     AetherGlassIconButton(onClick = { showLyricsView = !showLyricsView }, useDynamicBackdrop = true) {
                         Icon(
                             imageVector = Icons.Rounded.Lyrics,
@@ -256,7 +283,11 @@ fun MusicPlayerScreen(
                         )
                     }
                     AetherGlassIconButton(onClick = { showSignalPathDialog = true }, useDynamicBackdrop = true) {
-                        Icon(Icons.Rounded.GraphicEq, contentDescription = "音频信号链路")
+                        Icon(
+                            imageVector = Icons.Rounded.GraphicEq,
+                            contentDescription = "音频信号链路",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
                     }
                 }
             }
@@ -274,11 +305,11 @@ fun MusicPlayerScreen(
                 ) { showingLyrics ->
                     if (!showingLyrics) {
                         if (isGlass) {
-                            // Apple Liquid Glass optical bezel frame refracting the real album backdrop
+                            // Sleek Apple Liquid Glass optical crystal bezel refracting the real album backdrop
                             AppleLiquidGlassBox(
-                                shape = RoundedCornerShape(34.dp),
-                                cornerRadius = 34.dp,
-                                intensity = AetherGlassIntensity.PROMINENT,
+                                shape = RoundedCornerShape(30.dp),
+                                cornerRadius = 30.dp,
+                                intensity = AetherGlassIntensity.SUBTLE,
                                 useDynamicBackdrop = true,
                                 modifier = Modifier
                                     .fillMaxWidth(0.84f)
@@ -287,8 +318,8 @@ fun MusicPlayerScreen(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .padding(10.dp)
-                                        .clip(RoundedCornerShape(26.dp))
+                                        .padding(6.dp)
+                                        .clip(RoundedCornerShape(24.dp))
                                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                                         .clickable { showLyricsView = true },
                                     contentAlignment = Alignment.Center,
@@ -402,27 +433,30 @@ fun MusicPlayerScreen(
                             Text(
                                 text = state.currentMedia?.title ?: "未选择曲目",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
+                            Spacer(modifier = Modifier.height(3.dp))
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 val badge = currentAudio?.qualityBadge.orEmpty()
                                 if (badge.isNotBlank()) {
+                                    val isHiRes = currentAudio?.isHiRes == true
+                                    val hiResAccent = if (isDark) AetherHiResGold else AetherHiResGoldLight
                                     QualityBadge(
                                         text = badge,
-                                        containerColor = if (currentAudio?.isHiRes == true) {
-                                            AetherHiResGold.copy(alpha = 0.22f)
+                                        containerColor = if (isHiRes) {
+                                            hiResAccent.copy(alpha = if (isDark) 0.22f else 0.14f)
                                         } else {
-                                            MaterialTheme.colorScheme.secondaryContainer
+                                            Color.Unspecified
                                         },
-                                        contentColor = if (currentAudio?.isHiRes == true) {
-                                            AetherHiResGold
+                                        contentColor = if (isHiRes) {
+                                            hiResAccent
                                         } else {
-                                            MaterialTheme.colorScheme.onSecondaryContainer
+                                            Color.Unspecified
                                         },
                                     )
                                 }
@@ -473,14 +507,14 @@ fun MusicPlayerScreen(
 
                     Spacer(modifier = Modifier.height(4.dp))
 
-                    // Row 2: Compact Scrubber Slider & tight timestamp bar
+                    // Row 2: Sleek Slim Scrubber Slider & tight timestamp bar
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(26.dp),
+                            .height(28.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Slider(
+                        AetherSlimSlider(
                             value = sliderValue,
                             onValueChange = {
                                 isScrubbing = true
@@ -942,23 +976,47 @@ private fun SyncedLyricsPane(
             }
         }
 
-        // Offset & font controls
+        // Offset & font controls (single-line compact pills so labels never wrap)
+        val conciseSource = remember(document.source) {
+            document.source.substringBefore(" (").ifBlank { "歌词" }
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 4.dp),
-            horizontalArrangement = Arrangement.Center,
+                .padding(top = 4.dp, start = 4.dp, end = 4.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = { onAdjustOffset(-500L) }) { Text("-0.5s") }
-            TextButton(onClick = onResetOffset) {
+            TextButton(
+                onClick = { onAdjustOffset(-500L) },
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Text("-0.5s", maxLines = 1, softWrap = false)
+            }
+            TextButton(
+                onClick = onResetOffset,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier.weight(1f, fill = false),
+            ) {
                 Text(
-                    text = if (userOffsetMs == 0L) document.source else "${userOffsetMs / 1000f}s",
+                    text = if (userOffsetMs == 0L) conciseSource else "${userOffsetMs / 1000f}s",
                     style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            TextButton(onClick = { onAdjustOffset(500L) }) { Text("+0.5s") }
-            TextButton(onClick = onCycleFontSize) { Text("字号") }
+            TextButton(
+                onClick = { onAdjustOffset(500L) },
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Text("+0.5s", maxLines = 1, softWrap = false)
+            }
+            TextButton(
+                onClick = onCycleFontSize,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Text("字号", maxLines = 1, softWrap = false)
+            }
         }
     }
 }

@@ -61,6 +61,18 @@ data class AudioTrack(
                 append("${bitrateKbps}kbps")
             }
         }
+
+    /**
+     * Concise audiophile tier badge for dense song rows and MiniPlayer bars so track titles
+     * and artist/album metadata retain generous horizontal breathing room.
+     */
+    val compactQualityBadge: String
+        get() = when {
+            isHiRes -> "HR"
+            isLossless -> "SQ"
+            bitrateKbps >= 256 -> "HQ"
+            else -> codec.uppercase().ifBlank { mimeType.substringAfter('/').uppercase() }.take(4)
+        }
 }
 
 @Serializable

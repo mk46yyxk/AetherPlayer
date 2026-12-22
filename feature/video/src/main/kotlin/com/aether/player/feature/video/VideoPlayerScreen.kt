@@ -96,6 +96,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aether.player.core.common.format.MediaFormatters
 import com.aether.player.core.designsystem.component.AetherGlassIntensity
+import com.aether.player.core.designsystem.component.AetherSlimSlider
 import com.aether.player.core.designsystem.component.liquidGlassSurface
 import com.aether.player.core.designsystem.theme.AetherHdrCyan
 import com.aether.player.core.designsystem.theme.AetherHiResGold
@@ -661,7 +662,7 @@ fun VideoPlayerScreen(
                         )
                         .align(Alignment.BottomCenter),
                 ) {
-                    Slider(
+                    AetherSlimSlider(
                         value = progress,
                         onValueChange = {
                             isScrubbing = true
@@ -671,6 +672,12 @@ fun VideoPlayerScreen(
                             viewModel.seekTo((scrubProgress * durationMs).toLong())
                             isScrubbing = false
                         },
+                        activeTrackColor = AetherHdrCyan,
+                        inactiveTrackColor = Color.White.copy(alpha = 0.28f),
+                        thumbColor = Color.White,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(28.dp),
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),

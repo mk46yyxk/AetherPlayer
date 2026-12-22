@@ -90,7 +90,12 @@ class NativeMediaProber @Inject constructor(
             }
         }
 
-        // 2. Supplement bit depth / codec / sample rate via Android MediaExtractor when missing
+        // 2. Direct FLAC STREAMINFO header read before MediaExtractor (which often defaults FLAC to 16-bit PCM)
+        if (bitDepth == 0) {
+            bitDepth = probeFlacStreamInfoBitDepth(uri)
+        }
+
+        // 3. Supplement bit depth / codec / sample rate via Android MediaExtractor when missing
         if (bitDepth == 0 || sampleRate == 0 || codec == null) {
             val extractor = MediaExtractor()
             runCatching {
@@ -204,6 +209,31 @@ class NativeMediaProber @Inject constructor(
             hdrType = hdrType,
         )
     }
+
+    private fun probeFlacStreamInfoBitDepth(uri: Uri): Int = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            val header = ByteArray(26)
+            var totalRead = 0
+            while (totalRead < header.size) {
+                val n = stream.read(header, totalRead, header.size - totalRead)
+                if (n <= 0) break
+                totalRead += n
+            }
+            if (totalRead < 22) return@use 0
+            // Magic "fLaC" + metadata block type 0 (STREAMINFO)
+            val isFlac = header[0] == 'f'.code.toByte() &&
+                header[1] == 'L'.code.toByte() &&
+                header[2] == 'a'.code.toByte() &&
+                header[3] == 'C'.code.toByte() &&
+                (header[4].toInt() and 0x7F) == 0
+            if (!isFlac) return@use 0
+            // In STREAMINFO payload (offset 8): bytes 18..20 hold 20-bit sampleRate + 3-bit channels + 1 bit of bps;
+            // byte 21 high nibble holds the lower 4 bits of (bitsPerSample - 1).
+            val bpsMinus1 = ((header[20].toInt() and 0x01) shl 4) or ((header[21].toInt() ushr 4) and 0x0F)
+            val bps = bpsMinus1 + 1
+            if (bps in 8..32) bps else 0
+        } ?: 0
+    }.getOrDefault(0)
 
     private fun pcmEncodingToBits(encoding: Int): Int = when (encoding) {
         android.media.AudioFormat.ENCODING_PCM_8BIT -> 8

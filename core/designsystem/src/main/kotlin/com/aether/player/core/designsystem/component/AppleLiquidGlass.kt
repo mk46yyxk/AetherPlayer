@@ -8,8 +8,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -150,8 +152,8 @@ half4 main(float2 fragCoord) {
 
     // Soft internal top glass dome illumination & bottom counter-reflection
     float yNorm = clamp(fragCoord.y / max(resolution.y, 1.0), 0.0, 1.0);
-    float topDome = pow(max(1.0 - yNorm, 0.0001), 2.8) * (isDark > 0.5 ? 0.13 : 0.34);
-    float bottomBounce = pow(max(yNorm, 0.0001), 3.2) * (isDark > 0.5 ? 0.05 : 0.14);
+    float topDome = pow(max(1.0 - yNorm, 0.0001), 2.8) * (isDark > 0.5 ? 0.13 : 0.22);
+    float bottomBounce = pow(max(yNorm, 0.0001), 3.2) * (isDark > 0.5 ? 0.05 : 0.09);
     color += float3(topDome + bottomBounce);
 
     // Apple iOS 26 signature dual-arc Fresnel specular rim caustics (top-left + counter bottom-right)
@@ -347,17 +349,17 @@ fun AppleLiquidGlassBox(
         AetherGlassIntensity.PROMINENT -> if (isDark) {
             (tintColor ?: Color(0xFF141820)).copy(alpha = if (tintColor != null) 0.20f else 0.24f)
         } else {
-            (tintColor ?: Color(0xFFFCFDFF)).copy(alpha = if (tintColor != null) 0.28f else 0.56f)
+            (tintColor ?: Color(0xFFFCFDFF)).copy(alpha = if (tintColor != null) 0.24f else 0.42f)
         }
         AetherGlassIntensity.REGULAR -> if (isDark) {
             (tintColor ?: Color(0xFF141820)).copy(alpha = if (tintColor != null) 0.16f else 0.18f)
         } else {
-            (tintColor ?: Color(0xFFFCFDFF)).copy(alpha = if (tintColor != null) 0.22f else 0.48f)
+            (tintColor ?: Color(0xFFFCFDFF)).copy(alpha = if (tintColor != null) 0.20f else 0.34f)
         }
         AetherGlassIntensity.SUBTLE -> if (isDark) {
             (tintColor ?: Color(0xFF141820)).copy(alpha = 0.14f)
         } else {
-            (tintColor ?: Color(0xFFFCFDFF)).copy(alpha = 0.42f)
+            (tintColor ?: Color(0xFFFCFDFF)).copy(alpha = 0.26f)
         }
     }
     val effectiveIsDark = isDark || intensity == AetherGlassIntensity.DARK_OVERLAY
@@ -429,6 +431,9 @@ fun AppleLiquidGlassBox(
             backdropState = activeBackdrop!!,
             modifier = Modifier.matchParentSize(),
         )
-        content()
+        val glassContentColor = if (effectiveIsDark) Color.White else MaterialTheme.colorScheme.onSurface
+        CompositionLocalProvider(LocalContentColor provides glassContentColor) {
+            content()
+        }
     }
 }

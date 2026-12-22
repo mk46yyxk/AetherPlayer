@@ -113,7 +113,7 @@ fun BrowserScreen(
 
     val isGlass = isLiquidGlassStyle
     val chromeInsets = LocalFloatingChromeInsets.current
-    val listBottomPadding = if (isGlass) chromeInsets.calculateBottomPadding() + 18.dp else 96.dp
+    val listBottomPadding = chromeInsets.calculateBottomPadding() + 18.dp
 
     Column(modifier = modifier.fillMaxSize()) {
         if (state.isLoading) {

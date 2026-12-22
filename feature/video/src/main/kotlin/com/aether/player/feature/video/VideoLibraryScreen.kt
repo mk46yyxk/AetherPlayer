@@ -139,7 +139,7 @@ fun VideoLibraryScreen(
     val isGlass = isLiquidGlassStyle
     val chromeInsets = LocalFloatingChromeInsets.current
     val listTopPadding = if (isGlass) chromeInsets.calculateTopPadding() else 0.dp
-    val listBottomPadding = if (isGlass) chromeInsets.calculateBottomPadding() + 18.dp else 96.dp
+    val listBottomPadding = chromeInsets.calculateBottomPadding() + 18.dp
 
     if (!hasPermission) {
         Column(

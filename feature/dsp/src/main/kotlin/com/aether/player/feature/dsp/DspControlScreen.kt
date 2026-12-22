@@ -55,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -63,6 +64,7 @@ import com.aether.player.core.designsystem.component.AetherAdaptiveCard
 import com.aether.player.core.designsystem.component.AetherAmbientBackdrop
 import com.aether.player.core.designsystem.component.AetherGlassIconButton
 import com.aether.player.core.designsystem.component.AetherGlassIntensity
+import com.aether.player.core.designsystem.component.AetherSlimSlider
 import com.aether.player.core.designsystem.component.LiquidGlassProgressiveTopBar
 import com.aether.player.core.designsystem.component.LocalBackdropState
 import com.aether.player.core.designsystem.component.QualityBadge
@@ -72,7 +74,9 @@ import com.aether.player.core.designsystem.component.aetherFilterChipColors
 import com.aether.player.core.designsystem.component.rememberAetherBackdropState
 import com.aether.player.core.designsystem.theme.AetherHdrCyan
 import com.aether.player.core.designsystem.theme.AetherHiResGold
+import com.aether.player.core.designsystem.theme.AetherHiResGoldLight
 import com.aether.player.core.designsystem.theme.LocalHazeState
+import com.aether.player.core.designsystem.theme.LocalIsDarkTheme
 import com.aether.player.core.designsystem.theme.isLiquidGlassStyle
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -117,16 +121,18 @@ fun DspControlScreen(
 
             // 2. Pure Direct Bypass Switch
             item {
+                val isDark = LocalIsDarkTheme.current
+                val hiResAccent = if (isDark) AetherHiResGold else AetherHiResGoldLight
                 AetherAdaptiveCard(
                     solidShape = RoundedCornerShape(20.dp),
                     glassShape = RoundedCornerShape(26.dp),
                     solidContainerColor = if (config.pureDirectEnabled) {
-                        AetherHiResGold.copy(alpha = 0.16f)
+                        hiResAccent.copy(alpha = if (isDark) 0.16f else 0.12f)
                     } else {
                         MaterialTheme.colorScheme.surfaceContainerLow
                     },
                     glassIntensity = if (config.pureDirectEnabled) AetherGlassIntensity.PROMINENT else AetherGlassIntensity.REGULAR,
-                    glassTintColor = if (config.pureDirectEnabled) AetherHiResGold else null,
+                    glassTintColor = if (config.pureDirectEnabled) hiResAccent else null,
                 ) {
                     Row(
                         modifier = Modifier
@@ -137,7 +143,7 @@ fun DspControlScreen(
                         Icon(
                             imageVector = Icons.Rounded.HighQuality,
                             contentDescription = null,
-                            tint = if (config.pureDirectEnabled) AetherHiResGold else MaterialTheme.colorScheme.primary,
+                            tint = if (config.pureDirectEnabled) hiResAccent else MaterialTheme.colorScheme.primary,
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -175,11 +181,28 @@ fun DspControlScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                Text("10 段图形均衡器 (DynamicsProcessing)", style = MaterialTheme.typography.titleMedium)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "10 段图形均衡器",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "DynamicsProcessing 浮点引擎",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                             Switch(
                                 checked = config.eqEnabled && dspInteractive,
@@ -554,11 +577,14 @@ private fun LabeledSliderRow(
                 color = MaterialTheme.colorScheme.primary,
             )
         }
-        Slider(
+        AetherSlimSlider(
             value = value,
             onValueChange = onValueChange,
             valueRange = valueRange,
             enabled = enabled,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(28.dp),
         )
     }
 }

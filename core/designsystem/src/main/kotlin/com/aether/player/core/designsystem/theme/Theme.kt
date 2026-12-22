@@ -3,6 +3,7 @@ package com.aether.player.core.designsystem.theme
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -120,7 +121,12 @@ fun AetherTheme(
         MaterialTheme(
             colorScheme = finalScheme,
             typography = AetherTypography,
-            content = content,
-        )
+        ) {
+            // Guarantee valid foreground content color even inside Box/Canvas layouts without Scaffold/Surface
+            CompositionLocalProvider(
+                LocalContentColor provides finalScheme.onBackground,
+                content = content,
+            )
+        }
     }
 }

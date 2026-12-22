@@ -40,6 +40,29 @@ class MediaItemModelsTest {
         )
 
         assertEquals("WAV 16bit/44.1kHz", track.qualityBadge)
+        assertEquals("SQ", track.compactQualityBadge)
+    }
+
+    @Test
+    fun `audio track builds compact tier badges cleanly`() {
+        val hiRes = AudioTrack(
+            id = "hr",
+            uri = "content://media/hr",
+            filePath = "/music/hr.flac",
+            folderPath = "/music",
+            title = "Hi-Res",
+            codec = "flac",
+            sampleRateHz = 96000,
+            bitDepth = 24,
+            isLossless = true,
+            isHiRes = true,
+        )
+        val hq = hiRes.copy(id = "hq", codec = "mp3", isLossless = false, isHiRes = false, bitrateKbps = 320)
+        val std = hq.copy(id = "std", bitrateKbps = 128)
+
+        assertEquals("HR", hiRes.compactQualityBadge)
+        assertEquals("HQ", hq.compactQualityBadge)
+        assertEquals("MP3", std.compactQualityBadge)
     }
 
     @Test
