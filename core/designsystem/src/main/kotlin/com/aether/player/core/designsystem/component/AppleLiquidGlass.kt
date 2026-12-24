@@ -4,7 +4,6 @@ import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,12 +18,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asComposeRenderEffect
@@ -33,11 +32,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.aether.player.core.designsystem.theme.isRefractiveGlass
 
 /**
  * Shared real-time backdrop capture state powering Apple iOS 26-style AGSL GPU optical lens
@@ -46,6 +48,7 @@ import androidx.compose.ui.unit.dp
 @Stable
 class AetherBackdropState(
     val layer: GraphicsLayer,
+    val overArtwork: Boolean = false,
 ) {
     var originInRoot by mutableStateOf(Offset.Zero)
     var hasRecorded by mutableStateOf(false)
@@ -54,9 +57,9 @@ class AetherBackdropState(
 val LocalBackdropState = compositionLocalOf<AetherBackdropState?> { null }
 
 @Composable
-fun rememberAetherBackdropState(): AetherBackdropState {
+fun rememberAetherBackdropState(overArtwork: Boolean = false): AetherBackdropState {
     val graphicsLayer = rememberGraphicsLayer()
-    return remember(graphicsLayer) { AetherBackdropState(graphicsLayer) }
+    return remember(graphicsLayer, overArtwork) { AetherBackdropState(graphicsLayer, overArtwork) }
 }
 
 /**
@@ -79,17 +82,11 @@ fun Modifier.aetherBackdropSource(state: AetherBackdropState): Modifier = this
         }
     }
 
-/**
- * Apple iOS 26 Liquid Glass AGSL fragment shader:
- * 1. Exact rounded-rectangle Signed Distance Field (SDF) and analytic surface normal.
- * 2. Physical convex bezel refraction warping live scrolling content around curved glass edges.
- * 3. Subtle prismatic RGB chromatic dispersion along the steep curved rim.
- * 4. Optical vibrancy (color saturation boost) & crystal clarity lift.
- * 5. Angle-dependent dual-arc Fresnel specular rim caustics + top curved dome sheen + interactive touch bloom.
- */
-internal const val APPLE_LIQUID_GLASS_AGSL = """
+// Retain the original diffuse treatment for the separate Acrylic preference.
+private const val ACRYLIC_AGSL = """
 uniform shader content;
 uniform float2 resolution;
+uniform float marginPx;
 uniform float cornerRadius;
 uniform float bezelWidth;
 uniform float refractionStrength;
@@ -108,8 +105,9 @@ float sdRoundedBox(float2 p, float2 b, float r) {
 
 half4 main(float2 fragCoord) {
     float2 halfSize = resolution * 0.5;
+    float2 local = fragCoord - float2(marginPx);
     float r = clamp(cornerRadius, 1.0, min(halfSize.x, halfSize.y));
-    float2 p = fragCoord - halfSize;
+    float2 p = local - halfSize;
 
     float sdf = sdRoundedBox(p, halfSize, r);
     float distFromEdge = max(-sdf, 0.0);
@@ -121,18 +119,15 @@ half4 main(float2 fragCoord) {
     float2 grad = float2(gx, gy);
     float2 normal2D = grad / max(length(grad), 0.0001);
 
-    // Convex liquid-glass bezel curvature (steep near rim, smoothly flat across center)
-    float edgeT = clamp(distFromEdge / max(bezelWidth, 1.0), 0.0, 1.0);
-    float domeSlope = pow(max(1.0 - edgeT, 0.0001), 2.15);
-
-    // Optical refraction: bends background inward around curved edges + subtle central lens magnification
-    float2 edgeWarp = -normal2D * domeSlope * refractionStrength;
-    float2 lensMagnify = -p * (0.036 * (1.0 - domeSlope * 0.55));
-    float2 baseCoord = fragCoord + edgeWarp + lensMagnify;
+    // Bend only the narrow bevel. A flat center keeps scrolling text registered.
+    float band = min(bezelWidth, r * 0.78);
+    float edgeT = clamp(distFromEdge / max(band, 1.0), 0.0, 1.0);
+    float domeSlope = (1.0 - edgeT) * (1.0 - edgeT);
+    float2 baseCoord = fragCoord - normal2D * domeSlope * min(refractionStrength, band * 0.42);
 
     // Subtle prismatic RGB chromatic dispersion concentrated along curved rim
     float2 disp = -normal2D * domeSlope * dispersionStrength;
-    float2 maxCoord = max(resolution - float2(1.0), float2(1.0));
+    float2 maxCoord = max(resolution + float2(2.0 * marginPx - 1.0), float2(1.0));
     float2 coordR = clamp(baseCoord + disp * 1.18, float2(1.0), maxCoord);
     float2 coordG = clamp(baseCoord,               float2(1.0), maxCoord);
     float2 coordB = clamp(baseCoord - disp * 1.18, float2(1.0), maxCoord);
@@ -147,43 +142,27 @@ half4 main(float2 fragCoord) {
     float luma = dot(color, float3(0.2126, 0.7152, 0.0722));
     color = clamp(mix(float3(luma), color, vibrancy), float3(0.0), float3(1.0));
 
-    // Subtle luminous frost tint
+    // Compensate only where the sampled background competes with foreground text.
+    float contrast = isDark > 0.5 ? smoothstep(0.28, 0.91, luma) : 1.0 - smoothstep(0.09, 0.72, luma);
     color = mix(color, tintColor.rgb, tintColor.a);
+    float3 neutral = isDark > 0.5 ? float3(0.055) : float3(0.99);
+    color = mix(color, neutral, contrast * (isDark > 0.5 ? 0.52 : 0.48));
 
-    // Soft internal top glass dome illumination & bottom counter-reflection
-    float yNorm = clamp(fragCoord.y / max(resolution.y, 1.0), 0.0, 1.0);
-    float topDome = pow(max(1.0 - yNorm, 0.0001), 2.8) * (isDark > 0.5 ? 0.13 : 0.22);
-    float bottomBounce = pow(max(yNorm, 0.0001), 3.2) * (isDark > 0.5 ? 0.05 : 0.09);
-    color += float3(topDome + bottomBounce);
-
-    // Apple iOS 26 signature dual-arc Fresnel specular rim caustics (top-left + counter bottom-right)
-    float outerRimMask = smoothstep(3.2, 0.0, distFromEdge);
-    float innerBevelGlow = smoothstep(bezelWidth * 0.55, 0.0, distFromEdge) * 0.10;
-    float2 lightDir1 = float2(-0.6223, -0.7828);
-    float2 lightDir2 = float2(0.6223, 0.7828);
-    float specArc1 = pow(max(dot(normal2D, lightDir1), 0.0001), 1.85);
-    float specArc2 = pow(max(dot(normal2D, lightDir2), 0.0001), 2.15) * 0.62;
-    float ambientRim = isDark > 0.5 ? 0.22 : 0.48;
-    float fresnelRim = outerRimMask * (ambientRim + (specArc1 + specArc2) * (isDark > 0.5 ? 0.88 : 1.05)) * rimIntensity;
-
-    // Subtle cool-white prismatic highlight on bright rim arcs
-    float3 rimColor = float3(1.0, 1.0, 1.0) + float3(-0.04, 0.01, 0.06) * specArc2;
-    color += rimColor * (fresnelRim + innerBevelGlow * (isDark > 0.5 ? 0.55 : 0.85));
-
-    // In Light Mode, add subtle optical edge depth along lower/counter bezel so crystal glass
-    // retains crisp physical thickness over bright light surfaces
-    if (isDark <= 0.5) {
-        float edgeDepthMask = smoothstep(bezelWidth * 0.42, 0.0, distFromEdge) * (0.35 + specArc2 * 0.65);
-        color -= float3(0.055, 0.048, 0.032) * edgeDepthMask;
-    }
-
-    // Interactive touch point liquid light bloom
+    // Directional reflection on the lip, with a shallow shadow just inside it.
+    float lip = max(1.0, bezelWidth * 0.084);
+    float rim = 1.0 - smoothstep(0.0, lip, distFromEdge);
+    float shade = smoothstep(0.0, lip, distFromEdge)
+        * (1.0 - smoothstep(lip, 2.8 * lip, distFromEdge));
+    float light = dot(normal2D, float2(-0.56, -0.8285));
+    float glint = pow(max(light, 0.0), 4.0) + 0.48 * pow(max(-light, 0.0), 5.0);
+    color *= 1.0 - shade * (0.025 + 0.075 * luma) * (0.72 - 0.28 * light);
+    float reflection = rim * rimIntensity * (0.09 + glint * 0.70);
     if (touchGlow > 0.005) {
-        float touchRadius = max(min(resolution.x, resolution.y) * 0.85, 64.0);
-        float dTouch = length(fragCoord - touchPos) / touchRadius;
-        float bloom = exp(-dTouch * dTouch * 2.4) * touchGlow * (isDark > 0.5 ? 0.26 : 0.38);
-        color += float3(bloom);
+        float distanceRatio = length(local - touchPos) / max(min(resolution.x, resolution.y), 1.0);
+        reflection += exp(-distanceRatio * distanceRatio * 3.0) * touchGlow * (0.055 + rim * 0.24);
     }
+
+    color = mix(color, float3(1.0), clamp(reflection, 0.0, 1.0));
 
     float3 clamped = clamp(color, float3(0.0), float3(1.0));
     return half4(half(clamped.r), half(clamped.g), half(clamped.b), half(1.0));
@@ -210,36 +189,61 @@ internal fun AppleLiquidGlassBackdropLayer(
     backdropColor: Color,
     touchPos: Offset,
     touchGlow: Float,
+    selector: Rect,
     backdropState: AetherBackdropState,
     modifier: Modifier = Modifier,
 ) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
 
     val density = LocalDensity.current
-    val shader = remember {
-        runCatching { RuntimeShader(APPLE_LIQUID_GLASS_AGSL) }.getOrNull()
-    } ?: return
+    val liquid = isRefractiveGlass
+    val shader = remember(liquid) {
+        runCatching { RuntimeShader(if (liquid) LIQUID_LENS_AGSL else ACRYLIC_AGSL) }
+            .onFailure { android.util.Log.w("AetherGlass", "Using fallback material", it) }
+            .getOrNull()
+    }
+    if (shader == null) {
+        Box(modifier.liquidGlassSurface(shape = shape, tintColor = tintColor, useDynamicBackdrop = true))
+        return
+    }
 
     var myOrigin by remember { mutableStateOf(Offset.Zero) }
-    var mySize by remember { mutableStateOf(Size.Zero) }
 
     val cornerPx = with(density) { cornerRadiusDp.toPx() }
     val blurPx = with(density) { blurRadiusDp.toPx() }
     val bezelPx = with(density) { bezelWidthDp.toPx() }
     val refractionPx = with(density) { refractionStrengthDp.toPx() }
     val dispersionPx = with(density) { dispersionStrengthDp.toPx() }
+    // Reserve enough pixels for the maximum touch excursion and blur kernel.
+    val margin = if (liquid) kotlin.math.ceil(refractionPx * 1.18f + blurPx * 2f).toInt() else 0
+    val prefilter = remember(blurPx) {
+        RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
+    }
 
     Box(
         modifier = modifier
+            .clip(shape)
             .onGloballyPositioned { coords ->
                 myOrigin = coords.positionInRoot()
-                mySize = Size(coords.size.width.toFloat(), coords.size.height.toFloat())
+            }
+            .layout { measurable, bounds ->
+                // matchParentSize supplies fixed dimensions. Only the optical layer expands.
+                val width = bounds.maxWidth
+                val height = bounds.maxHeight
+                val child = measurable.measure(Constraints.fixed(width + 2 * margin, height + 2 * margin))
+                layout(width, height) { child.place(-margin, -margin) }
             }
             .graphicsLayer {
-                clip = true
-                this.shape = shape
-                if (mySize.width >= 2f && mySize.height >= 2f) {
-                    shader.setFloatUniform("resolution", mySize.width, mySize.height)
+                shader.setFloatUniform("marginPx", margin.toFloat())
+                val visibleWidth = size.width - 2f * margin
+                val visibleHeight = size.height - 2f * margin
+                if (visibleWidth >= 2f && visibleHeight >= 2f) {
+                    if (liquid) {
+                        shader.setFloatUniform("artwork", if (backdropState.overArtwork) 1f else 0f)
+                        shader.setFloatUniform("selector", selector.center.x, selector.center.y,
+                            selector.width * 0.5f, selector.height * 0.5f)
+                    }
+                    shader.setFloatUniform("resolution", visibleWidth, visibleHeight)
                     shader.setFloatUniform("cornerRadius", cornerPx)
                     shader.setFloatUniform("bezelWidth", bezelPx)
                     shader.setFloatUniform("refractionStrength", refractionPx)
@@ -258,22 +262,26 @@ internal fun AppleLiquidGlassBackdropLayer(
                     shader.setFloatUniform("isDark", if (isDark) 1f else 0f)
 
                     val lensEffect = RenderEffect.createRuntimeShaderEffect(shader, "content")
-                    val finalEffect = if (blurPx > 0.5f) {
-                        val blurEffect = RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
-                        RenderEffect.createChainEffect(lensEffect, blurEffect)
-                    } else {
-                        lensEffect
-                    }
-                    renderEffect = finalEffect.asComposeRenderEffect()
+                    // A chained blur expands the filter bounds on some GPUs. An
+                    // inner prefilter keeps the lens origin aligned with the clip.
+                    renderEffect = if (liquid) lensEffect.asComposeRenderEffect()
+                    else RenderEffect.createChainEffect(lensEffect, prefilter).asComposeRenderEffect()
+                } else {
+                    renderEffect = null
                 }
             }
+            .then(
+                if (liquid) Modifier.graphicsLayer {
+                    renderEffect = prefilter.asComposeRenderEffect()
+                } else Modifier,
+            )
             .drawBehind {
                 // Always fill the opaque theme canvas first so transparent backdrop areas
                 // never sample as premultiplied black (0, 0, 0, 0) in Light Mode.
                 drawRect(color = backdropColor)
                 if (backdropState.hasRecorded) {
-                    val dx = backdropState.originInRoot.x - myOrigin.x
-                    val dy = backdropState.originInRoot.y - myOrigin.y
+                    val dx = backdropState.originInRoot.x - myOrigin.x + margin
+                    val dy = backdropState.originInRoot.y - myOrigin.y + margin
                     translate(left = dx, top = dy) {
                         drawLayer(backdropState.layer)
                     }
@@ -283,7 +291,7 @@ internal fun AppleLiquidGlassBackdropLayer(
 }
 
 /**
- * Container rendering authentic Apple iOS 26 Liquid Glass:
+ * Live glass surface and its older-device fallback:
  * - On Android 13+ (API 33+) with a live sibling [AetherBackdropState]: executes GPU AGSL convex
  *   refraction + chromatic dispersion + Fresnel specular rim directly on live scrolling pixels!
  * - On Android 8-12 (API 26-32) or when no sibling backdrop exists: seamlessly falls back to
@@ -299,6 +307,7 @@ fun AppleLiquidGlassBox(
     useDynamicBackdrop: Boolean = true,
     touchPos: Offset = Offset.Zero,
     touchGlow: Float = 0f,
+    selector: Rect = Rect.Zero,
     backdropState: AetherBackdropState? = LocalBackdropState.current,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -319,42 +328,32 @@ fun AppleLiquidGlassBox(
         return
     }
 
-    // Apple iOS 26 Clear Liquid Glass parameters: lighter blur so refracted colors & lens warping shine!
-    val blurDp = when (intensity) {
+    val liquid = isRefractiveGlass
+    val blurDp = if (liquid) (cornerRadius * 0.072f).coerceIn(1.25.dp, 2.4.dp) else when (intensity) {
         AetherGlassIntensity.SUBTLE -> 6.dp
-        AetherGlassIntensity.REGULAR -> 8.dp
-        AetherGlassIntensity.PROMINENT -> 9.dp
+        AetherGlassIntensity.REGULAR -> 9.dp
+        AetherGlassIntensity.PROMINENT -> 11.dp
         AetherGlassIntensity.DARK_OVERLAY -> 10.dp
     }
-    val bezelDp = when (intensity) {
-        AetherGlassIntensity.SUBTLE -> 14.dp
-        AetherGlassIntensity.REGULAR -> 18.dp
-        AetherGlassIntensity.PROMINENT -> 21.dp
-        AetherGlassIntensity.DARK_OVERLAY -> 18.dp
+    val bezelDp = if (liquid) (cornerRadius * 0.42f).coerceIn(6.dp, 14.dp) else when (intensity) {
+        AetherGlassIntensity.SUBTLE -> 6.dp
+        AetherGlassIntensity.REGULAR -> 8.dp
+        AetherGlassIntensity.PROMINENT -> 10.dp
+        AetherGlassIntensity.DARK_OVERLAY -> 8.dp
     }
-    val refractionDp = when (intensity) {
-        AetherGlassIntensity.SUBTLE -> 14.dp
-        AetherGlassIntensity.REGULAR -> 18.dp
-        AetherGlassIntensity.PROMINENT -> 22.dp
-        AetherGlassIntensity.DARK_OVERLAY -> 16.dp
-    }
-    val dispersionDp = when (intensity) {
-        AetherGlassIntensity.SUBTLE -> 2.4.dp
-        AetherGlassIntensity.REGULAR -> 3.2.dp
-        AetherGlassIntensity.PROMINENT -> 4.0.dp
-        AetherGlassIntensity.DARK_OVERLAY -> 2.8.dp
-    }
+    val refractionDp = bezelDp * (if (liquid) 1.35f else 0.40f)
+    val dispersionDp = bezelDp * 0.035f
     val resolvedTint = when (intensity) {
         AetherGlassIntensity.DARK_OVERLAY -> Color(0xFF10131A).copy(alpha = 0.34f)
         AetherGlassIntensity.PROMINENT -> if (isDark) {
             (tintColor ?: Color(0xFF141820)).copy(alpha = if (tintColor != null) 0.20f else 0.24f)
         } else {
-            (tintColor ?: Color(0xFFFCFDFF)).copy(alpha = if (tintColor != null) 0.24f else 0.42f)
+            (tintColor ?: Color(0xFFFCFDFF)).copy(alpha = if (tintColor != null) 0.20f else 0.29f)
         }
         AetherGlassIntensity.REGULAR -> if (isDark) {
             (tintColor ?: Color(0xFF141820)).copy(alpha = if (tintColor != null) 0.16f else 0.18f)
         } else {
-            (tintColor ?: Color(0xFFFCFDFF)).copy(alpha = if (tintColor != null) 0.20f else 0.34f)
+            (tintColor ?: Color(0xFFFCFDFF)).copy(alpha = if (tintColor != null) 0.18f else 0.24f)
         }
         AetherGlassIntensity.SUBTLE -> if (isDark) {
             (tintColor ?: Color(0xFF141820)).copy(alpha = 0.14f)
@@ -376,42 +375,25 @@ fun AppleLiquidGlassBox(
     }
 
     val shadowElevation = when (intensity) {
-        AetherGlassIntensity.PROMINENT -> 12.dp
-        AetherGlassIntensity.REGULAR -> 8.dp
-        AetherGlassIntensity.SUBTLE -> 4.dp
+        AetherGlassIntensity.PROMINENT -> 7.dp
+        AetherGlassIntensity.REGULAR -> 5.dp
+        AetherGlassIntensity.SUBTLE -> 3.dp
         AetherGlassIntensity.DARK_OVERLAY -> 10.dp
     }
     val shadowColor = if (effectiveIsDark) {
         Color.Black.copy(alpha = 0.55f)
     } else {
-        Color(0xFF0F172A).copy(alpha = 0.16f)
+        Color(0xFF0F172A).copy(alpha = if (liquid) 0.32f else 0.16f)
     }
 
     Box(
         modifier = modifier
             .shadow(
-                elevation = shadowElevation,
+                elevation = if (liquid) shadowElevation * 1.4f else shadowElevation,
                 shape = shape,
                 clip = false,
                 ambientColor = shadowColor,
                 spotColor = shadowColor,
-            )
-            .then(
-                if (!effectiveIsDark) {
-                    Modifier.border(
-                        width = 0.85.dp,
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.96f),
-                                Color(0xFF64748B).copy(alpha = 0.16f),
-                                Color(0xFF94A3B8).copy(alpha = 0.24f),
-                            ),
-                        ),
-                        shape = shape,
-                    )
-                } else {
-                    Modifier
-                },
             ),
     ) {
         AppleLiquidGlassBackdropLayer(
@@ -421,13 +403,14 @@ fun AppleLiquidGlassBox(
             bezelWidthDp = bezelDp,
             refractionStrengthDp = refractionDp,
             dispersionStrengthDp = dispersionDp,
-            vibrancy = if (effectiveIsDark) 1.24f else 1.18f,
-            tintColor = resolvedTint,
+            vibrancy = if (liquid) 1.24f else if (effectiveIsDark) 1.10f else 1.06f,
+            tintColor = if (liquid) resolvedTint.copy(alpha = resolvedTint.alpha * 0.80f) else resolvedTint,
             rimIntensity = rimIntensity,
             isDark = effectiveIsDark,
             backdropColor = backdropColor,
             touchPos = touchPos,
             touchGlow = touchGlow,
+            selector = selector,
             backdropState = activeBackdrop!!,
             modifier = Modifier.matchParentSize(),
         )

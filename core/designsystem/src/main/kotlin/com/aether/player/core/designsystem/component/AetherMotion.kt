@@ -208,9 +208,12 @@ fun AnimatedContentScope.AetherExpandingWindowContainer(
     // Snapshot origin bounds once when this route enters so exit collapses back to the same anchor
     val origin = remember { transitionState?.originBounds }
 
+    val flexWindow = com.aether.player.core.designsystem.theme.isRefractiveGlass && !containsHardwareSurfaceView
     val progress by transition.animateFloat(
         transitionSpec = {
             when {
+                flexWindow && (EnterExitState.PreEnter isTransitioningTo EnterExitState.Visible) ->
+                    spring(dampingRatio = 0.74f, stiffness = 430f)
                 EnterExitState.PreEnter isTransitioningTo EnterExitState.Visible ->
                     tween(
                         durationMillis = AETHER_WINDOW_OPEN_DURATION_MS,
@@ -236,7 +239,7 @@ fun AnimatedContentScope.AetherExpandingWindowContainer(
         }
     }
 
-    val settled = progress >= 0.999f
+    val settled = if (flexWindow) progress == 1f else progress >= 0.999f
     val allowRoundedClip = !containsHardwareSurfaceView || Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     val defaultCornerPx = with(density) { 26.dp.toPx() }
     val maxShadowPx = with(density) { 18.dp.toPx() }
@@ -281,7 +284,8 @@ fun AnimatedContentScope.AetherExpandingWindowContainer(
                     val curCorner = lerp(startCornerPx.coerceAtLeast(defaultCornerPx * 0.65f), 0f, p)
 
                     // Gentle content scale centered on the tapped item while the rounded window blooms out
-                    val contentScale = lerp(0.94f, 1f, p)
+                    val settle = if (flexWindow) (progress - 1f).coerceIn(0f, 0.04f) else 0f
+                    val contentScale = lerp(0.94f, 1f, p) + settle * 0.55f
                     val pivotX = (anchorCenterX / fullW).coerceIn(0.08f, 0.92f)
                     val pivotY = (anchorCenterY / fullH).coerceIn(0.08f, 0.92f)
 

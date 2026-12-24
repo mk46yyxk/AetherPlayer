@@ -1,8 +1,11 @@
-# AetherPlayer v1.2.6 — 安卓全能无损音视频媒体播放器
+# AetherPlayer v1.2.7 — 安卓全能无损音视频媒体播放器
 
-现代化 Android 原生媒体播放器，集 **Hi-Fi 无损音频播放**、**全格式本地/局域网视频播放**、**双设计风格（纯色极简 / Apple 级 AGSL 物理折射液态玻璃 + 顶部渐变高斯模糊）** 与 **可插拔多模块架构** 于一体。
+AetherPlayer 是一款原生 Android 媒体播放器，支持无损音乐、本地与局域网视频，以及可插拔的播放引擎。
 
 ## 核心特性总览
+- **三种界面风格**。在「设置 → 界面设计风格与布局」中预览和切换纯色极简、亚克力与液态玻璃。风格偏好可随 JSON 备份恢复。
+  - 亚克力柔化背景，液态玻璃在 Android 13 及以上使用 AGSL 实现边缘折射和触控高光。低版本或着色器不可用时回退到毛玻璃效果。
+  - 左右拖动底栏选中框可切换音乐、视频、浏览和设置。音乐播放页面板会随专辑封面取色。
 - **双引擎可插拔架构**：
   - **主引擎 (`:core:player-media3`)**：AndroidX Media3 `1.8.0` + NextLib `1.8.0-0.9.0`（FFmpeg / `dav1d` AV1 / `libass` ASS 特效字幕）+ `MediaSessionService` 锁屏/通知栏/蓝牙控制。
   - **专业兜底引擎 (`:core:player-mpv`)**：内置 `libmpv`，在自动模式下零侵入接管 **DSD (`.dsf`/`.dff`)、APE、WavPack、RMVB、WMV** 等长尾格式，也支持在设置中一键切换为全局 MPV 引擎。
@@ -34,7 +37,7 @@
 # 编译 Debug 安装包（自动带调试签名）
 .\gradlew.bat :app:assembleDebug
 
-# 编译 R8 混淆压缩且已 V1+V2+V3 正式签名的 Release 安装包（输出 app/build/outputs/apk/release/app-release.apk）
+# 编译 R8 混淆压缩且已 V2+V3 正式签名的 Release 安装包（输出 app/build/outputs/apk/release/app-release.apk）
 .\gradlew.bat :app:assembleRelease
 
 # 运行全工程 18 模块单元测试

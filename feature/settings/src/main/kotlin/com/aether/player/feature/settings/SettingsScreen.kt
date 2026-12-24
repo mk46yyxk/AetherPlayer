@@ -29,11 +29,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
-import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -49,6 +46,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected as selectedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -65,7 +64,11 @@ import com.aether.player.core.designsystem.component.aetherFilterChipBorder
 import com.aether.player.core.designsystem.component.aetherFilterChipColors
 import com.aether.player.core.designsystem.component.liquidGlassSurface
 import com.aether.player.core.designsystem.component.rememberWindowLaunchAnchor
-import com.aether.player.core.designsystem.theme.AetherHdrCyan
+import com.aether.player.core.designsystem.component.AppleLiquidGlassBox
+import com.aether.player.core.designsystem.component.aetherBackdropSource
+import com.aether.player.core.designsystem.component.rememberAetherBackdropState
+import com.aether.player.core.designsystem.theme.LocalUiDesignStyle
+import androidx.compose.runtime.CompositionLocalProvider
 import com.aether.player.core.designsystem.theme.LocalFloatingChromeInsets
 import com.aether.player.core.designsystem.theme.isLiquidGlassStyle
 import com.aether.player.core.model.DecoderMode
@@ -145,7 +148,7 @@ fun SettingsScreen(
         item {
             SettingsSectionContainer(title = "界面设计风格与布局") {
                 Text(
-                    text = "可在「纯色极简」与「液态玻璃」间实时切换，同时自动适配对应的导航、卡片、播放页与 HUD 空间布局。",
+                    text = "点选下方风格，即时预览导航栏和播放控件。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -159,7 +162,7 @@ fun SettingsScreen(
                     DesignStylePreviewCard(
                         style = UiDesignStyle.SOLID,
                         title = "纯色极简",
-                        subtitle = "停靠底栏 · 纯色清晰卡片",
+                        subtitle = "清晰纯色",
                         selected = preferences.uiDesignStyle == UiDesignStyle.SOLID,
                         onClick = { viewModel.setUiDesignStyle(UiDesignStyle.SOLID) },
                         modifier = Modifier
@@ -167,9 +170,17 @@ fun SettingsScreen(
                             .fillMaxHeight(),
                     )
                     DesignStylePreviewCard(
+                        style = UiDesignStyle.ACRYLIC,
+                        title = "亚克力",
+                        subtitle = "柔和雾面",
+                        selected = preferences.uiDesignStyle == UiDesignStyle.ACRYLIC,
+                        onClick = { viewModel.setUiDesignStyle(UiDesignStyle.ACRYLIC) },
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
+                    DesignStylePreviewCard(
                         style = UiDesignStyle.LIQUID_GLASS,
                         title = "液态玻璃",
-                        subtitle = "光学折射 · 顶部渐进模糊",
+                        subtitle = "动态折射",
                         selected = preferences.uiDesignStyle == UiDesignStyle.LIQUID_GLASS,
                         onClick = { viewModel.setUiDesignStyle(UiDesignStyle.LIQUID_GLASS) },
                         modifier = Modifier
@@ -376,7 +387,7 @@ fun SettingsScreen(
                         context.packageManager.getPackageInfo(context.packageName, 0)
                     }
                     info.versionName
-                }.getOrNull()?.takeIf { it.isNotBlank() } ?: "1.2.6"
+                }.getOrNull()?.takeIf { it.isNotBlank() } ?: "1.2.7"
             }
             val aboutContent: @Composable ColumnScope.() -> Unit = {
                 Text("版本：AetherPlayer v$appVersionName", style = MaterialTheme.typography.titleSmall)
@@ -489,76 +500,12 @@ private fun DesignStylePreviewCard(
     }
 
     Column(
-        modifier = containerModifier.padding(12.dp),
+        modifier = containerModifier.semantics { selectedState = selected }.padding(horizontal = 6.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Miniature live visual schematic of the corresponding UI layout
-        if (style == UiDesignStyle.LIQUID_GLASS) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(82.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(
-                                highlightColor.copy(alpha = 0.72f),
-                                AetherHdrCyan.copy(alpha = 0.56f),
-                                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.65f),
-                            ),
-                        ),
-                    )
-                    .padding(7.dp),
-            ) {
-                // Floating top glass pill
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(14.dp)
-                        .align(Alignment.TopCenter)
-                        .clip(RoundedCornerShape(50))
-                        .background(Color.White.copy(alpha = 0.36f))
-                        .border(0.75.dp, Color.White.copy(alpha = 0.75f), RoundedCornerShape(50)),
-                )
-                // Floating frosted glass cards
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.Center),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    repeat(2) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(22.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color.White.copy(alpha = 0.28f))
-                                .border(0.75.dp, Color.White.copy(alpha = 0.65f), RoundedCornerShape(8.dp)),
-                        )
-                    }
-                }
-                // Detached floating glass capsule dock
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(0.86f)
-                        .height(16.dp)
-                        .align(Alignment.BottomCenter)
-                        .clip(RoundedCornerShape(50))
-                        .background(Color.White.copy(alpha = 0.42f))
-                        .border(0.75.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(50)),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .padding(2.dp)
-                            .width(26.dp)
-                            .height(12.dp)
-                            .align(Alignment.CenterStart)
-                            .clip(RoundedCornerShape(50))
-                            .background(Color.White.copy(alpha = 0.78f)),
-                    )
-                }
-            }
+        if (style != UiDesignStyle.SOLID) {
+            MaterialPreview(style)
         } else {
             // Solid Material 3 docked schematic
             Column(
@@ -627,41 +574,52 @@ private fun DesignStylePreviewCard(
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                Icon(
-                    imageVector = if (style == UiDesignStyle.LIQUID_GLASS) Icons.Rounded.AutoAwesome else Icons.Rounded.Layers,
-                    contentDescription = null,
-                    tint = if (selected) highlightColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp),
-                )
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = if (selected) highlightColor else MaterialTheme.colorScheme.onSurface,
-                )
-            }
-            if (selected) {
-                Icon(
-                    imageVector = Icons.Rounded.CheckCircle,
-                    contentDescription = "已选中",
-                    tint = highlightColor,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = if (selected) highlightColor else MaterialTheme.colorScheme.onSurface,
+        )
         Text(
             text = subtitle,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+// Render the same artwork with both real materials so the difference is
+// visible before selecting a style. Only the artwork is recorded, never its lens.
+@Composable
+private fun MaterialPreview(style: UiDesignStyle) {
+    val source = rememberAetherBackdropState(overArtwork = true)
+    Box(
+        modifier = Modifier.fillMaxWidth().height(82.dp).clip(RoundedCornerShape(14.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.matchParentSize()
+                .aetherBackdropSource(source)
+                .background(
+                    Brush.linearGradient(
+                        0f to Color(0xFF22296A),
+                        0.22f to Color(0xFF3267EA),
+                        0.31f to Color(0xFF6CD8FF),
+                        0.38f to Color(0xFFC2F3FF),
+                        0.39f to Color(0xFF4540BC),
+                        0.57f to Color(0xFF8868EC),
+                        0.62f to Color(0xFFFF9C89),
+                        1f to Color(0xFFFFEABC),
+                    ),
+                ),
+        )
+        CompositionLocalProvider(LocalUiDesignStyle provides style) {
+            AppleLiquidGlassBox(
+                shape = CircleShape,
+                cornerRadius = 27.dp,
+                backdropState = source,
+                modifier = Modifier.size(54.dp),
+            ) {}
+        }
     }
 }
 

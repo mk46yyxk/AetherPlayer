@@ -10,6 +10,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
@@ -80,6 +83,7 @@ fun QualityBadge(
         usingDefaultColors && isGlass && isDark -> Color.White.copy(alpha = 0.14f)
         usingDefaultColors && isGlass && !isDark -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.78f)
         usingDefaultColors -> MaterialTheme.colorScheme.secondaryContainer
+        com.aether.player.core.designsystem.theme.isRefractiveGlass && containerColor != Color.Unspecified -> containerColor
         isGlass -> containerColor.copy(alpha = if (isDark) 0.24f else 0.18f)
         else -> containerColor
     }
@@ -380,10 +384,17 @@ private fun LiquidGlassMiniPlayerBar(
     val isDark = LocalIsDarkTheme.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val liquid = com.aether.player.core.designsystem.theme.isRefractiveGlass
+    val pressPoint = remember { mutableStateOf(Offset.Zero) }
+    LaunchedEffect(interactionSource, liquid) {
+        if (liquid) interactionSource.interactions.collect { event ->
+            if (event is PressInteraction.Press) pressPoint.value = event.pressPosition
+        }
+    }
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 1.025f else 1f,
+        targetValue = if (!isPressed) 1f else if (liquid) 1.016f else 0.993f,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
+            dampingRatio = if (liquid) 0.72f else Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMedium,
         ),
         label = "miniPlayerLiquidScale",
@@ -401,7 +412,7 @@ private fun LiquidGlassMiniPlayerBar(
         cornerRadius = 32.dp,
         intensity = AetherGlassIntensity.PROMINENT,
         useDynamicBackdrop = true,
-        touchPos = Offset(220f, 80f),
+        touchPos = if (liquid) pressPoint.value else Offset(220f, 80f),
         touchGlow = touchGlow,
         modifier = modifier
             .fillMaxWidth()

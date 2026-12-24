@@ -67,6 +67,15 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import kotlin.math.roundToInt
+import com.aether.player.core.designsystem.theme.isRefractiveGlass
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -126,19 +135,8 @@ fun Modifier.liquidGlassSurface(
         AetherGlassIntensity.DARK_OVERLAY -> 18.dp
     }
 
-    val specularTopAlpha = when {
-        intensity == AetherGlassIntensity.DARK_OVERLAY -> 0.14f
-        activeHaze != null && isDark -> 0.12f
-        activeHaze != null && !isDark -> 0.42f
-        isDark -> 0.08f
-        else -> 0.36f
-    }
-
-    val specularBottomAlpha = when {
-        intensity == AetherGlassIntensity.DARK_OVERLAY -> 0.06f
-        isDark -> 0.05f
-        else -> 0.16f
-    }
+    val specularTopAlpha = if (isDark || intensity == AetherGlassIntensity.DARK_OVERLAY) 0.044f else 0.10f
+    val specularBottomAlpha = specularTopAlpha * 0.32f
 
     val borderBrush = when {
         intensity == AetherGlassIntensity.DARK_OVERLAY -> Brush.linearGradient(
@@ -164,7 +162,7 @@ fun Modifier.liquidGlassSurface(
         )
     }
 
-    val borderWidth = if (activeHaze != null && intensity == AetherGlassIntensity.PROMINENT) 1.dp else 0.85.dp
+    val borderWidth = if (activeHaze != null && intensity == AetherGlassIntensity.PROMINENT) 0.72.dp else 0.55.dp
 
     val baseModifier = if (activeHaze != null) {
         val dynamicTint = when (intensity) {
@@ -270,7 +268,7 @@ fun Modifier.liquidGlassSurface(
                         Color.Transparent,
                     ),
                     startY = 0f,
-                    endY = size.height * 0.34f,
+                    endY = size.height * 0.17f,
                 ),
             )
             // Subtle bottom counter-refraction reflection
@@ -280,7 +278,7 @@ fun Modifier.liquidGlassSurface(
                         Color.Transparent,
                         Color.White.copy(alpha = specularBottomAlpha),
                     ),
-                    startY = size.height * 0.76f,
+                    startY = size.height * 0.88f,
                     endY = size.height,
                 ),
             )
@@ -542,10 +540,11 @@ fun AetherGlassIconButton(
     if (isLiquidGlassStyle) {
         val interactionSource = remember { MutableInteractionSource() }
         val isPressed by interactionSource.collectIsPressedAsState()
+        val liquid = com.aether.player.core.designsystem.theme.isRefractiveGlass
         val pressScale by animateFloatAsState(
-            targetValue = if (isPressed) 1.09f else 1f,
+            targetValue = if (!isPressed) 1f else if (liquid) 1.045f else 0.98f,
             animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
+                dampingRatio = if (liquid) 0.68f else Spring.DampingRatioNoBouncy,
                 stiffness = Spring.StiffnessMedium,
             ),
             label = "glassOrbScale",
@@ -673,7 +672,14 @@ fun AetherAdaptiveSearchField(
 fun aetherFilterChipColors(): SelectableChipColors {
     val isGlass = isLiquidGlassStyle
     val isDark = LocalIsDarkTheme.current
-    return if (isGlass) {
+    return if (isRefractiveGlass) {
+        FilterChipDefaults.filterChipColors(
+            containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.10f else 0.045f),
+            selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.19f else 0.12f),
+            selectedLabelColor = MaterialTheme.colorScheme.primary,
+            labelColor = MaterialTheme.colorScheme.onSurface,
+        )
+    } else if (isGlass) {
         FilterChipDefaults.filterChipColors(
             containerColor = if (isDark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.72f),
             selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.28f else 0.20f),
@@ -687,6 +693,7 @@ fun aetherFilterChipColors(): SelectableChipColors {
 
 @Composable
 fun aetherFilterChipBorder(selected: Boolean): BorderStroke? {
+    if (isRefractiveGlass) return null
     val isGlass = isLiquidGlassStyle
     val isDark = LocalIsDarkTheme.current
     return if (isGlass) {
@@ -718,7 +725,7 @@ data class LiquidDockDestination(
  * Features:
  * - GPU AGSL optical convex refraction, chromatic dispersion & dual-arc Fresnel rim over live content.
  * - Interactive horizontal finger scrubbing across tabs AND tap navigation.
- * - Elastic spring-driven magnified Liquid Droplet selector that stretches and illuminates during touch/drag.
+ * - A stable dock with a lightly raised selection during touch and drag.
  */
 @Composable
 fun LiquidGlassFloatingDock(
@@ -738,7 +745,6 @@ fun LiquidGlassFloatingDock(
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubbingIndex by remember { mutableIntStateOf(selectedIndex) }
     var scrubOffsetPx by remember { mutableFloatStateOf(0f) }
-    var dragVelocityStretch by remember { mutableFloatStateOf(0f) }
     var touchPoint by remember { mutableStateOf(Offset.Zero) }
 
     LaunchedEffect(selectedIndex, isScrubbing) {
@@ -747,7 +753,8 @@ fun LiquidGlassFloatingDock(
         }
     }
 
-    val activeVisualIndex = if (isScrubbing) scrubbingIndex else selectedIndex
+    val liquid = isRefractiveGlass
+    val activeVisualIndex = if (isScrubbing || (liquid && isTouching)) scrubbingIndex else selectedIndex
 
     val activeTouchGlow by animateFloatAsState(
         targetValue = when {
@@ -758,141 +765,81 @@ fun LiquidGlassFloatingDock(
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "dockTouchGlow",
     )
-    val dockBreathScale by animateFloatAsState(
+    val selectionScale by animateFloatAsState(
         targetValue = when {
-            isScrubbing -> 1.028f
+            liquid && isScrubbing -> 1.043f
+            liquid && isTouching -> 1.038f
+            isScrubbing -> 1.025f
             isTouching -> 1.012f
             else -> 1f
         },
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow,
-        ),
-        label = "dockScale",
+        animationSpec = spring(dampingRatio = if (liquid) 0.68f else 1f, stiffness = 850f),
+        label = "dockSelectionScale",
     )
-    val dropletScaleX by animateFloatAsState(
-        targetValue = when {
-            isScrubbing -> 1.08f + dragVelocityStretch
-            isTouching -> 1.04f
-            else -> 1f
-        },
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "dropletScaleX",
-    )
-    val dropletScaleY by animateFloatAsState(
-        targetValue = when {
-            isScrubbing -> 1.07f
-            isTouching -> 1.03f
-            else -> 1f
-        },
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "dropletScaleY",
-    )
-
-    AppleLiquidGlassBox(
-        shape = RoundedCornerShape(32.dp),
-        cornerRadius = 32.dp,
-        intensity = AetherGlassIntensity.PROMINENT,
-        useDynamicBackdrop = true,
-        touchPos = touchPoint,
-        touchGlow = activeTouchGlow,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 6.dp)
-            .height(64.dp)
-            .graphicsLayer {
-                scaleX = dockBreathScale
-                scaleY = dockBreathScale
-            },
+    val inset = if (liquid) 4.dp else 5.dp
+    val height = 64.dp
+    BoxWithConstraints(
+        modifier = modifier.fillMaxWidth()
+            .padding(horizontal = if (liquid) 16.dp else 18.dp, vertical = 6.dp)
+            .height(height),
     ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(5.dp),
+        val slotWidth = (maxWidth - inset * 2) / destinations.size
+        val slotWidthPx = with(density) { slotWidth.toPx() }.coerceAtLeast(1f)
+        val maxOffsetPx = slotWidthPx * (destinations.size - 1)
+        val target = if (isScrubbing) scrubOffsetPx.coerceIn(0f, maxOffsetPx)
+            else slotWidthPx * activeVisualIndex
+        // Track every pixel during a swipe. Spring only the release and the tap.
+        val offsetPx by animateFloatAsState(
+            targetValue = target,
+            animationSpec = when {
+                isScrubbing && liquid -> androidx.compose.animation.core.snap()
+                isScrubbing -> spring(dampingRatio = 1f, stiffness = Spring.StiffnessHigh)
+                else -> spring(dampingRatio = if (liquid) 0.80f else 0.96f, stiffness = 720f)
+            },
+            label = "dockSelectionX",
+        )
+        val pillX = offsetPx.coerceIn(0f, maxOffsetPx)
+        val pillScaleY = if (liquid) 1f + (selectionScale - 1f) * 0.68f else selectionScale
+        val selector = with(density) {
+            val cx = inset.toPx() + pillX + slotWidthPx / 2f
+            val cy = height.toPx() / 2f
+            val rx = slotWidthPx * selectionScale / 2f
+            val ry = (cy - inset.toPx()) * pillScaleY
+            Rect(cx - rx, cy - ry, cx + rx, cy + ry)
+        }
+        val fill = when {
+            liquid && isDark -> Color.White.copy(alpha = 0.125f - 0.065f * activeTouchGlow)
+            liquid -> Color(0xFF21334C).copy(alpha = 0.082f - 0.052f * activeTouchGlow)
+            isDark -> Color.White.copy(alpha = if (isScrubbing) 0.19f else 0.13f)
+            else -> Color.Black.copy(alpha = if (isScrubbing) 0.11f else 0.075f)
+        }
+        AppleLiquidGlassBox(
+            shape = RoundedCornerShape(32.dp),
+            cornerRadius = 32.dp,
+            intensity = AetherGlassIntensity.PROMINENT,
+            touchPos = touchPoint + with(density) { Offset(inset.toPx(), inset.toPx()) },
+            touchGlow = activeTouchGlow,
+            selector = selector,
+            modifier = Modifier.fillMaxSize(),
         ) {
-            val slotWidth = maxWidth / destinations.size
-            val slotWidthPx = with(density) { slotWidth.toPx() }.coerceAtLeast(1f)
-            val maxOffsetPx = slotWidthPx * (destinations.size - 1)
-            val targetOffsetDp = if (isScrubbing) {
-                with(density) { scrubOffsetPx.coerceIn(0f, maxOffsetPx).toDp() }
-            } else {
-                slotWidth * selectedIndex
-            }
-            val pillOffset by animateDpAsState(
-                targetValue = targetOffsetDp,
-                animationSpec = if (isScrubbing) {
-                    spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessHigh,
-                    )
-                } else {
-                    spring(
-                        dampingRatio = 0.68f,
-                        stiffness = 420f,
-                    )
-                },
-                label = "liquidDockPillOffset",
-            )
-
-            // Magnified translucent Apple Liquid Droplet indicator behind active tab
             Box(
                 modifier = Modifier
-                    .offset(x = pillOffset)
+                    .padding(inset)
+                    .offset { IntOffset(pillX.roundToInt(), 0) }
                     .width(slotWidth)
                     .fillMaxHeight()
                     .graphicsLayer {
-                        scaleX = dropletScaleX
-                        scaleY = dropletScaleY
+                        scaleX = selectionScale
+                        scaleY = pillScaleY
                     }
-                    .clip(RoundedCornerShape(27.dp))
-                    .background(
-                        Brush.verticalGradient(
-                            colors = if (isDark) {
-                                listOf(
-                                    Color.White.copy(alpha = if (isScrubbing) 0.34f else 0.22f),
-                                    Color.White.copy(alpha = if (isScrubbing) 0.16f else 0.08f),
-                                    Color.White.copy(alpha = 0.12f),
-                                )
-                            } else {
-                                listOf(
-                                    Color.White.copy(alpha = if (isScrubbing) 0.96f else 0.92f),
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isScrubbing) 0.72f else 0.56f),
-                                    MaterialTheme.colorScheme.primary.copy(alpha = if (isScrubbing) 0.22f else 0.16f),
-                                )
-                            },
-                        ),
-                    )
-                    .border(
-                        width = 1.dp,
-                        brush = Brush.linearGradient(
-                            colors = if (isDark) {
-                                listOf(
-                                    Color.White.copy(alpha = 0.58f),
-                                    Color.White.copy(alpha = 0.10f),
-                                    Color.White.copy(alpha = 0.32f),
-                                )
-                            } else {
-                                listOf(
-                                    Color.White.copy(alpha = 0.98f),
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-                                    Color.White.copy(alpha = 0.85f),
-                                )
-                            },
-                        ),
-                        shape = RoundedCornerShape(27.dp),
-                    ),
+                    .background(fill, CircleShape),
             )
 
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(destinations.size, slotWidthPx) {
+                    .padding(inset)
+                    .pointerInput(destinations.size, slotWidthPx, liquid) {
                         val dragThresholdPx = 6.dp.toPx()
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
@@ -902,9 +849,10 @@ fun LiquidGlassFloatingDock(
                             isTouching = true
                             var dragged = false
                             var lastTriggeredIdx = latestSelectedIndex
-                            var prevX = startX
                             scrubOffsetPx = slotWidthPx * latestSelectedIndex
-                            scrubbingIndex = latestSelectedIndex
+                            scrubbingIndex = if (liquid) {
+                                (startX / slotWidthPx).toInt().coerceIn(0, latestDestinations.lastIndex)
+                            } else latestSelectedIndex
 
                             while (true) {
                                 val event = awaitPointerEvent()
@@ -925,9 +873,6 @@ fun LiquidGlassFloatingDock(
 
                                 if (dragged) {
                                     change.consume()
-                                    val stepDelta = pos.x - prevX
-                                    prevX = pos.x
-                                    dragVelocityStretch = (abs(stepDelta) / 26f).coerceIn(0f, 0.14f)
                                     scrubOffsetPx = (pos.x - slotWidthPx * 0.5f).coerceIn(0f, maxOffsetPx)
 
                                     val hoveredIdx = (pos.x / slotWidthPx)
@@ -955,7 +900,6 @@ fun LiquidGlassFloatingDock(
 
                             isTouching = false
                             isScrubbing = false
-                            dragVelocityStretch = 0f
                         }
                     },
                 verticalAlignment = Alignment.CenterVertically,
@@ -964,16 +908,19 @@ fun LiquidGlassFloatingDock(
                     val isActive = idx == activeVisualIndex
                     val tint by animateColorAsState(
                         targetValue = if (isActive) {
-                            if (isDark) Color.White else MaterialTheme.colorScheme.primary
+                            if (liquid) MaterialTheme.colorScheme.primary
+                            else if (isDark) Color.White else MaterialTheme.colorScheme.primary
                         } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                            if (liquid) MaterialTheme.colorScheme.onSurface
+                            else MaterialTheme.colorScheme.onSurfaceVariant
                         },
                         label = "dockItemTint",
                     )
                     val iconScale by animateFloatAsState(
-                        targetValue = if (isActive) 1.09f else 1f,
+                        targetValue = if (liquid && isActive && isTouching) 1.13f
+                        else if (isActive) 1.025f else 1f,
                         animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            dampingRatio = if (liquid) 0.74f else Spring.DampingRatioNoBouncy,
                             stiffness = Spring.StiffnessMedium,
                         ),
                         label = "dockIconScale",
@@ -982,16 +929,21 @@ fun LiquidGlassFloatingDock(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Tab
+                                selected = isActive
+                                onClick { dest.onClick(); true }
+                            }
                             .clip(RoundedCornerShape(26.dp)),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
                         Icon(
                             imageVector = dest.icon,
-                            contentDescription = dest.label,
+                            contentDescription = null,
                             tint = tint,
                             modifier = Modifier
-                                .size(22.dp)
+                                .size(if (liquid) 24.dp else 22.dp)
                                 .graphicsLayer {
                                     scaleX = iconScale
                                     scaleY = iconScale

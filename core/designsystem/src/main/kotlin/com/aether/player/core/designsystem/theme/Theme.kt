@@ -25,7 +25,13 @@ val LocalIsDarkTheme = compositionLocalOf { false }
 val LocalFloatingChromeInsets = compositionLocalOf { PaddingValues(0.dp) }
 val LocalHazeState = compositionLocalOf<HazeState?> { null }
 
+// Both translucent styles share floating layouts and the progressive header.
 val isLiquidGlassStyle: Boolean
+    @Composable
+    @ReadOnlyComposable
+    get() = LocalUiDesignStyle.current != UiDesignStyle.SOLID
+
+val isRefractiveGlass: Boolean
     @Composable
     @ReadOnlyComposable
     get() = LocalUiDesignStyle.current == UiDesignStyle.LIQUID_GLASS
@@ -96,7 +102,7 @@ fun AetherTheme(
             surfaceContainerLow = Color(0xFF0A0A0D),
             surfaceContainer = Color(0xFF111217),
         )
-        designStyle == UiDesignStyle.LIQUID_GLASS && useDark -> baseScheme.copy(
+        designStyle != UiDesignStyle.SOLID && useDark -> baseScheme.copy(
             background = Color.Black,
             surface = Color.Black,
             surfaceContainerLowest = Color.Black,
@@ -104,7 +110,7 @@ fun AetherTheme(
             surfaceContainer = Color(0xFF161920),
             surfaceContainerHigh = Color(0xFF1E222B),
         )
-        designStyle == UiDesignStyle.LIQUID_GLASS && !useDark -> baseScheme.copy(
+        designStyle != UiDesignStyle.SOLID && !useDark -> baseScheme.copy(
             background = Color(0xFFF5F7FB),
             surface = Color(0xFFF5F7FB),
             surfaceContainerLow = Color(0xFFFFFFFF),

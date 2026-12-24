@@ -34,8 +34,8 @@ android {
 
     defaultConfig {
         applicationId = "com.aether.player"
-        versionCode = 8
-        versionName = "1.2.6"
+        versionCode = 9
+        versionName = "1.2.7"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

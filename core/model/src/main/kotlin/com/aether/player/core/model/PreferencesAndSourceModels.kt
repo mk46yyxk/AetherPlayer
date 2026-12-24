@@ -14,6 +14,7 @@ enum class ThemeMode {
 enum class UiDesignStyle {
     SOLID,
     LIQUID_GLASS,
+    ACRYLIC,
 }
 
 @Serializable

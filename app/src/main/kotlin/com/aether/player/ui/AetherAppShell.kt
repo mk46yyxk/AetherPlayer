@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
@@ -220,6 +221,26 @@ fun AetherAppShell(
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
+                }
+
+                // Fade the exposed strip underneath the dock. The captured layer
+                // remains untouched, so the rim can still sample full-color pixels.
+                if (com.aether.player.core.designsystem.theme.isRefractiveGlass && !isFullScreenPlayer) {
+                    val canvas = MaterialTheme.colorScheme.background
+                    val extra = if (activeMedia == null) 0.dp else 74.dp
+                    Box(
+                        Modifier.align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(navBarBottom + 90.dp + extra)
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to canvas.copy(alpha = 0f),
+                                    0.40f to canvas.copy(alpha = if (activeMedia == null) 0.31f else 0.995f),
+                                    0.73f to canvas.copy(alpha = 0.99f),
+                                    1f to canvas,
+                                ),
+                            ),
+                    )
                 }
 
                 // 2. Sibling Apple Liquid Glass Chrome with smooth enter/exit transitions
@@ -524,6 +545,7 @@ private fun AetherNavHost(
     onRequestPip: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val liquidMotion = com.aether.player.core.designsystem.theme.isRefractiveGlass
     NavHost(
         navController = navController,
         startDestination = MusicRoute,
@@ -542,13 +564,17 @@ private fun AetherNavHost(
                 fromIdx != null && toIdx != null -> {
                     val dir = if (toIdx >= fromIdx) 1 else -1
                     slideInHorizontally(
-                        animationSpec = tween(290, easing = AetherEmphasizedDecelerate),
+                        animationSpec = if (liquidMotion) {
+                            androidx.compose.animation.core.spring(dampingRatio = 0.76f, stiffness = 670f)
+                        } else tween(290, easing = AetherEmphasizedDecelerate),
                         initialOffsetX = { fullWidth -> (fullWidth * 0.22f * dir).toInt() },
                     ) + fadeIn(
                         animationSpec = tween(220),
                     ) + scaleIn(
                         initialScale = 0.975f,
-                        animationSpec = tween(290, easing = AetherEmphasizedDecelerate),
+                        animationSpec = if (liquidMotion) {
+                            androidx.compose.animation.core.spring(dampingRatio = 0.76f, stiffness = 670f)
+                        } else tween(290, easing = AetherEmphasizedDecelerate),
                     )
                 }
                 else -> fadeIn(tween(240))
@@ -598,7 +624,9 @@ private fun AetherNavHost(
                 fromIdx != null && toIdx != null -> {
                     val dir = if (toIdx >= fromIdx) 1 else -1
                     slideInHorizontally(
-                        animationSpec = tween(290, easing = AetherEmphasizedDecelerate),
+                        animationSpec = if (liquidMotion) {
+                            androidx.compose.animation.core.spring(dampingRatio = 0.76f, stiffness = 670f)
+                        } else tween(290, easing = AetherEmphasizedDecelerate),
                         initialOffsetX = { fullWidth -> (fullWidth * 0.22f * dir).toInt() },
                     ) + fadeIn(tween(220))
                 }

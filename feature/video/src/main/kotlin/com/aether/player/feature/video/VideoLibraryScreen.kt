@@ -232,6 +232,9 @@ fun VideoLibraryScreen(
                         selected = selected,
                         onClick = { viewModel.setViewMode(mode) },
                         label = { Text(mode.label) },
+                        shape = if (com.aether.player.core.designsystem.theme.isRefractiveGlass)
+                            androidx.compose.foundation.shape.CircleShape
+                        else androidx.compose.material3.FilterChipDefaults.shape,
                         colors = aetherFilterChipColors(),
                         border = aetherFilterChipBorder(selected),
                     )

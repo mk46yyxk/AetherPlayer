@@ -260,6 +260,9 @@ fun MusicLibraryScreen(
                         selected = selected,
                         onClick = { viewModel.selectTab(tab) },
                         label = { Text(tab.label) },
+                        shape = if (com.aether.player.core.designsystem.theme.isRefractiveGlass)
+                            androidx.compose.foundation.shape.CircleShape
+                        else androidx.compose.material3.FilterChipDefaults.shape,
                         colors = aetherFilterChipColors(),
                         border = aetherFilterChipBorder(selected),
                     )

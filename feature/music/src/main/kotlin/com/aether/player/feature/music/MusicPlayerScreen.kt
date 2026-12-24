@@ -185,6 +185,7 @@ fun MusicPlayerScreen(
         (state.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
     }
     val isGlass = isLiquidGlassStyle
+    val liquid = com.aether.player.core.designsystem.theme.isRefractiveGlass
 
     val playerContent: @Composable () -> Unit = {
         Column(
@@ -448,7 +449,9 @@ fun MusicPlayerScreen(
                                     val hiResAccent = if (isDark) AetherHiResGold else AetherHiResGoldLight
                                     QualityBadge(
                                         text = badge,
-                                        containerColor = if (isHiRes) {
+                                        containerColor = if (isHiRes && liquid) {
+                                            if (isDark) Color(0xCC33260B) else Color(0xE6FFF4D9)
+                                        } else if (isHiRes) {
                                             hiResAccent.copy(alpha = if (isDark) 0.22f else 0.14f)
                                         } else {
                                             Color.Unspecified
@@ -578,6 +581,7 @@ fun MusicPlayerScreen(
                         }
                         AetherGlassIconButton(
                             onClick = viewModel::skipToPrevious,
+                            useDynamicBackdrop = liquid,
                             size = 42.dp,
                             intensity = AetherGlassIntensity.SUBTLE,
                         ) {
@@ -611,6 +615,7 @@ fun MusicPlayerScreen(
                         }
                         AetherGlassIconButton(
                             onClick = viewModel::skipToNext,
+                            useDynamicBackdrop = liquid,
                             size = 42.dp,
                             intensity = AetherGlassIntensity.SUBTLE,
                         ) {
@@ -732,7 +737,7 @@ fun MusicPlayerScreen(
 
     if (isGlass) {
         val playerHazeState = rememberHazeState()
-        val playerBackdropState = rememberAetherBackdropState()
+        val playerBackdropState = rememberAetherBackdropState(overArtwork = true)
         Box(modifier = modifier.fillMaxSize()) {
             // Dynamic live backdrop layer: full-bleed blurred album artwork + Palette aurora
             Box(
@@ -745,7 +750,7 @@ fun MusicPlayerScreen(
                     val albumId = currentAudio?.albumId
                     if (albumId != null && albumId > 0L) {
                         val artBlur = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            Modifier.blur(36.dp)
+                            Modifier.blur(if (liquid) 8.dp else 36.dp)
                         } else {
                             Modifier
                         }
@@ -753,7 +758,7 @@ fun MusicPlayerScreen(
                             model = "content://media/external/audio/albumart/$albumId",
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
-                            alpha = 0.62f,
+                            alpha = if (liquid) 0.81f else 0.62f,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .then(artBlur),
@@ -764,9 +769,9 @@ fun MusicPlayerScreen(
                                 .background(
                                     Brush.verticalGradient(
                                         colors = listOf(
-                                            surfaceColor.copy(alpha = 0.22f),
-                                            surfaceColor.copy(alpha = 0.36f),
-                                            surfaceColor.copy(alpha = 0.60f),
+                                            surfaceColor.copy(alpha = if (liquid) 0.32f else 0.22f),
+                                            surfaceColor.copy(alpha = if (liquid) 0.12f else 0.36f),
+                                            surfaceColor.copy(alpha = if (liquid) 0.21f else 0.60f),
                                         ),
                                     ),
                                 ),

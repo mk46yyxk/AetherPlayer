@@ -61,5 +61,10 @@ class AetherBackupCodecTest {
         assertEquals(1, decoded.customEqPresets.size)
         assertEquals("HD800S Warm", decoded.customEqPresets[0].name)
         assertEquals(2, decoded.playlists[0].trackPaths.size)
+        for (style in UiDesignStyle.entries) {
+            val snapshot = original.copy(preferences = original.preferences.copy(uiDesignStyle = style))
+            val restored = AetherBackupCodec.decode(AetherBackupCodec.encode(snapshot))
+            assertEquals(style, restored.preferences.uiDesignStyle)
+        }
     }
 }
