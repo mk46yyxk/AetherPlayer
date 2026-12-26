@@ -29,7 +29,6 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Usb
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -61,12 +60,14 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aether.player.core.common.format.MediaFormatters
 import com.aether.player.core.designsystem.component.AetherAdaptiveCard
+import com.aether.player.core.designsystem.component.AetherAlertDialog
 import com.aether.player.core.designsystem.component.AetherAmbientBackdrop
 import com.aether.player.core.designsystem.component.AetherGlassIconButton
 import com.aether.player.core.designsystem.component.AetherGlassIntensity
 import com.aether.player.core.designsystem.component.AetherSlimSlider
 import com.aether.player.core.designsystem.component.LiquidGlassProgressiveTopBar
 import com.aether.player.core.designsystem.component.LocalBackdropState
+import com.aether.player.core.designsystem.component.LocalMenuBackdrop
 import com.aether.player.core.designsystem.component.QualityBadge
 import com.aether.player.core.designsystem.component.aetherBackdropSource
 import com.aether.player.core.designsystem.component.aetherFilterChipBorder
@@ -378,9 +379,9 @@ fun DspControlScreen(
         }
     }
 
-    if (isGlass) {
+    val dspBackdropState = if (isGlass) rememberAetherBackdropState() else null
+    if (dspBackdropState != null) {
         val dspHazeState = rememberHazeState()
-        val dspBackdropState = rememberAetherBackdropState()
         val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         AetherAmbientBackdrop(modifier = modifier) {
@@ -444,14 +445,16 @@ fun DspControlScreen(
         }
     }
 
-    if (showSavePresetDialog) {
-        SaveEqPresetDialog(
-            onDismiss = { showSavePresetDialog = false },
-            onSave = { name ->
-                viewModel.saveCurrentAsCustomPreset(name)
-                showSavePresetDialog = false
-            },
-        )
+    CompositionLocalProvider(LocalMenuBackdrop provides dspBackdropState) {
+        if (showSavePresetDialog) {
+            SaveEqPresetDialog(
+                onDismiss = { showSavePresetDialog = false },
+                onSave = { name ->
+                    viewModel.saveCurrentAsCustomPreset(name)
+                    showSavePresetDialog = false
+                },
+            )
+        }
     }
 }
 
@@ -620,7 +623,7 @@ private fun SaveEqPresetDialog(
     onSave: (String) -> Unit,
 ) {
     var name by remember { mutableStateOf("") }
-    AlertDialog(
+    AetherAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("保存均衡器预设") },
         text = {

@@ -42,11 +42,9 @@ import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -80,8 +78,11 @@ import coil3.video.videoFramePercent
 import com.aether.player.core.common.format.MediaFormatters
 import com.aether.player.core.designsystem.component.AetherAdaptiveCard
 import com.aether.player.core.designsystem.component.AetherAdaptiveSearchField
+import com.aether.player.core.designsystem.component.AetherAlertDialog
+import com.aether.player.core.designsystem.component.AetherDropdownMenu
 import com.aether.player.core.designsystem.component.AetherGlassIconButton
 import com.aether.player.core.designsystem.component.AetherGlassIntensity
+import com.aether.player.core.designsystem.component.AetherSortMenuItem
 import com.aether.player.core.designsystem.component.EmptyLibraryState
 import com.aether.player.core.designsystem.component.QualityBadge
 import com.aether.player.core.designsystem.component.aetherFilterChipBorder
@@ -201,10 +202,11 @@ fun VideoLibraryScreen(
                     AetherGlassIconButton(onClick = { showSortMenu = true }) {
                         Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "排序")
                     }
-                    DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                    AetherDropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
                         VideoSortOption.entries.forEach { opt ->
-                            DropdownMenuItem(
-                                text = { Text(if (uiState.sortOption == opt) "✓ ${opt.label}" else opt.label) },
+                            AetherSortMenuItem(
+                                label = opt.label,
+                                isSelected = uiState.sortOption == opt,
                                 onClick = {
                                     viewModel.setSortOption(opt)
                                     showSortMenu = false
@@ -518,7 +520,7 @@ fun VideoLibraryScreen(
 
     videoForRename?.let { video ->
         var title by remember(video.id) { mutableStateOf(video.title) }
-        AlertDialog(
+        AetherAlertDialog(
             onDismissRequest = { videoForRename = null },
             title = { Text("重命名视频") },
             text = {
@@ -543,7 +545,7 @@ fun VideoLibraryScreen(
     }
 
     videoForDetails?.let { video ->
-        AlertDialog(
+        AetherAlertDialog(
             onDismissRequest = { videoForDetails = null },
             title = { Text("视频媒体详情") },
             text = {
@@ -650,7 +652,7 @@ private fun VideoFolderRow(
                 IconButton(onClick = { menuOpen = true }) {
                     Icon(Icons.Rounded.MoreVert, contentDescription = "文件夹操作")
                 }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                AetherDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     DropdownMenuItem(
                         text = { Text(if (folder.isHiddenFolder) "取消隐藏文件夹" else "设为私密隐藏文件夹") },
                         onClick = {
@@ -906,7 +908,7 @@ private fun VideoItemContextMenu(
     onToggleHidden: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+    AetherDropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         DropdownMenuItem(
             text = { Text("从头播放") },
             leadingIcon = { Icon(Icons.Rounded.Replay, contentDescription = null) },

@@ -1,6 +1,10 @@
 package com.aether.player.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -64,6 +68,7 @@ import com.aether.player.core.designsystem.component.LiquidDockDestination
 import com.aether.player.core.designsystem.component.LiquidGlassFloatingDock
 import com.aether.player.core.designsystem.component.LiquidGlassProgressiveTopBar
 import com.aether.player.core.designsystem.component.LocalBackdropState
+import com.aether.player.core.designsystem.component.LocalMenuBackdrop
 import com.aether.player.core.designsystem.component.LocalWindowTransitionState
 import com.aether.player.core.designsystem.component.MiniPlayerBar
 import com.aether.player.core.designsystem.component.SolidDraggableNavigationBar
@@ -126,9 +131,10 @@ fun AetherAppShell(
         onVideoPlayerActiveChanged(isVideoPlayerRoute)
     }
 
-    val currentTopLevel = TopLevelDestination.entries.firstOrNull { dest ->
-        currentDestination?.hasRoute(dest.route::class) == true
-    } ?: TopLevelDestination.MUSIC
+    // Keep the outgoing title and dock selection stable until the player covers them.
+    val visibleTab = currentDestination?.topLevelIndex()
+        ?: navController.previousBackStackEntry?.destination.topLevelIndex()
+    val currentTopLevel = TopLevelDestination.entries[visibleTab ?: 0]
 
     val headerTitle = if (currentTopLevel == TopLevelDestination.MUSIC) {
         "歌曲"
@@ -165,7 +171,7 @@ fun AetherAppShell(
         LiquidDockDestination(
             label = destination.label,
             icon = destination.icon,
-            selected = currentDestination?.hasRoute(destination.route::class) == true,
+            selected = currentTopLevel == destination,
             onClick = { navigateTopLevel(destination) },
         )
     }
@@ -193,6 +199,7 @@ fun AetherAppShell(
                 // 1. Live scrollable content layer captured as sibling optical backdrop source
                 CompositionLocalProvider(
                     LocalFloatingChromeInsets provides floatingInsets,
+                    LocalMenuBackdrop provides if (isFullScreenPlayer) null else shellBackdropState,
                     LocalHazeState provides null,
                     LocalBackdropState provides null,
                 ) {
@@ -364,14 +371,12 @@ fun AetherAppShell(
                     ) {
                         CenterAlignedTopAppBar(
                             title = {
-                                Text(
-                                    text = if (currentTopLevel == TopLevelDestination.MUSIC) {
-                                        "AetherPlayer"
-                                    } else {
-                                        currentTopLevel.label
-                                    },
-                                    style = MaterialTheme.typography.titleLarge,
-                                )
+                                Crossfade(currentTopLevel, animationSpec = tween(160), label = "sectionTitle") { tab ->
+                                    Text(
+                                        text = if (tab == TopLevelDestination.MUSIC) "AetherPlayer" else tab.label,
+                                        style = MaterialTheme.typography.titleLarge,
+                                    )
+                                }
                             },
                         )
                     }
@@ -534,6 +539,29 @@ private fun AetherMiniPlayerHost(
     )
 }
 
+private fun tabEnter(from: Int?, to: Int?) = if (from == null || to == null || from == to) {
+    fadeIn(tween(170))
+} else {
+    val direction = if (to > from) 1 else -1
+    slideInHorizontally(
+        animationSpec = spring(dampingRatio = 0.9f, stiffness = 520f),
+        initialOffsetX = { (it * 0.115f * direction).toInt() },
+    ) + fadeIn(tween(185)) + scaleIn(
+        initialScale = 0.985f,
+        animationSpec = spring(dampingRatio = 0.9f, stiffness = 520f),
+    )
+}
+
+private fun tabExit(from: Int?, to: Int?) = if (from == null || to == null || from == to) {
+    fadeOut(tween(130))
+} else {
+    val direction = if (to > from) 1 else -1
+    slideOutHorizontally(
+        animationSpec = tween(220, easing = AetherEmphasizedDecelerate),
+        targetOffsetX = { (-it * 0.07f * direction).toInt() },
+    ) + fadeOut(tween(145))
+}
+
 @Composable
 private fun AetherNavHost(
     navController: NavHostController,
@@ -545,113 +573,43 @@ private fun AetherNavHost(
     onRequestPip: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val liquidMotion = com.aether.player.core.designsystem.theme.isRefractiveGlass
     NavHost(
         navController = navController,
         startDestination = MusicRoute,
         modifier = modifier,
         enterTransition = {
-            val fromIdx = initialState.destination.topLevelIndex()
-            val toIdx = targetState.destination.topLevelIndex()
-            when {
-                targetState.destination.isFullscreenRoute() -> {
-                    // Keep transition alive for the exact GPU window expansion duration
-                    fadeIn(
-                        animationSpec = tween(AETHER_WINDOW_OPEN_DURATION_MS),
-                        initialAlpha = 0.99f,
-                    )
-                }
-                fromIdx != null && toIdx != null -> {
-                    val dir = if (toIdx >= fromIdx) 1 else -1
-                    slideInHorizontally(
-                        animationSpec = if (liquidMotion) {
-                            androidx.compose.animation.core.spring(dampingRatio = 0.76f, stiffness = 670f)
-                        } else tween(290, easing = AetherEmphasizedDecelerate),
-                        initialOffsetX = { fullWidth -> (fullWidth * 0.22f * dir).toInt() },
-                    ) + fadeIn(
-                        animationSpec = tween(220),
-                    ) + scaleIn(
-                        initialScale = 0.975f,
-                        animationSpec = if (liquidMotion) {
-                            androidx.compose.animation.core.spring(dampingRatio = 0.76f, stiffness = 670f)
-                        } else tween(290, easing = AetherEmphasizedDecelerate),
-                    )
-                }
-                else -> fadeIn(tween(240))
+            if (targetState.destination.isFullscreenRoute()) {
+                // Geometry and opacity are driven by the destination's own transition.
+                EnterTransition.None
+            } else {
+                tabEnter(initialState.destination.topLevelIndex(), targetState.destination.topLevelIndex())
             }
         },
         exitTransition = {
-            val fromIdx = initialState.destination.topLevelIndex()
-            val toIdx = targetState.destination.topLevelIndex()
-            when {
-                targetState.destination.isFullscreenRoute() -> {
-                    scaleOut(
-                        targetScale = 0.93f,
-                        animationSpec = tween(AETHER_WINDOW_OPEN_DURATION_MS, easing = AetherEmphasizedDecelerate),
-                    ) + fadeOut(
-                        animationSpec = tween(260),
-                        targetAlpha = 0.65f,
-                    )
-                }
-                fromIdx != null && toIdx != null -> {
-                    val dir = if (toIdx >= fromIdx) 1 else -1
-                    slideOutHorizontally(
-                        animationSpec = tween(260, easing = AetherEmphasizedDecelerate),
-                        targetOffsetX = { fullWidth -> (-fullWidth * 0.16f * dir).toInt() },
-                    ) + fadeOut(
-                        animationSpec = tween(180),
-                    ) + scaleOut(
-                        targetScale = 0.975f,
-                        animationSpec = tween(260, easing = AetherEmphasizedDecelerate),
-                    )
-                }
-                else -> fadeOut(tween(200))
+            if (targetState.destination.isFullscreenRoute()) {
+                scaleOut(
+                    targetScale = 0.957f,
+                    animationSpec = tween(AETHER_WINDOW_OPEN_DURATION_MS, easing = AetherEmphasizedDecelerate),
+                ) + fadeOut(tween(240), targetAlpha = 0.78f)
+            } else {
+                tabExit(initialState.destination.topLevelIndex(), targetState.destination.topLevelIndex())
             }
         },
         popEnterTransition = {
-            val fromIdx = initialState.destination.topLevelIndex()
-            val toIdx = targetState.destination.topLevelIndex()
-            when {
-                initialState.destination.isFullscreenRoute() -> {
-                    scaleIn(
-                        initialScale = 0.93f,
-                        animationSpec = tween(AETHER_WINDOW_CLOSE_DURATION_MS, easing = AetherEmphasizedDecelerate),
-                    ) + fadeIn(
-                        animationSpec = tween(240),
-                        initialAlpha = 0.65f,
-                    )
-                }
-                fromIdx != null && toIdx != null -> {
-                    val dir = if (toIdx >= fromIdx) 1 else -1
-                    slideInHorizontally(
-                        animationSpec = if (liquidMotion) {
-                            androidx.compose.animation.core.spring(dampingRatio = 0.76f, stiffness = 670f)
-                        } else tween(290, easing = AetherEmphasizedDecelerate),
-                        initialOffsetX = { fullWidth -> (fullWidth * 0.22f * dir).toInt() },
-                    ) + fadeIn(tween(220))
-                }
-                else -> fadeIn(tween(240))
+            if (initialState.destination.isFullscreenRoute()) {
+                scaleIn(
+                    initialScale = 0.957f,
+                    animationSpec = tween(AETHER_WINDOW_CLOSE_DURATION_MS, easing = AetherEmphasizedDecelerate),
+                ) + fadeIn(tween(230), initialAlpha = 0.78f)
+            } else {
+                tabEnter(initialState.destination.topLevelIndex(), targetState.destination.topLevelIndex())
             }
         },
         popExitTransition = {
-            val fromIdx = initialState.destination.topLevelIndex()
-            val toIdx = targetState.destination.topLevelIndex()
-            when {
-                initialState.destination.isFullscreenRoute() -> {
-                    // Keep transition alive while AetherExpandingWindowContainer shrinks back to origin
-                    fadeOut(
-                        animationSpec = tween(AETHER_WINDOW_CLOSE_DURATION_MS),
-                        targetAlpha = 0.99f,
-                    )
-                }
-                fromIdx != null && toIdx != null -> {
-                    val dir = if (toIdx >= fromIdx) 1 else -1
-                    slideOutHorizontally(
-                        animationSpec = tween(260, easing = AetherEmphasizedDecelerate),
-                        targetOffsetX = { fullWidth -> (-fullWidth * 0.16f * dir).toInt() },
-                    ) + fadeOut(tween(180))
-                }
-                else -> fadeOut(tween(200))
+            if (initialState.destination.isFullscreenRoute()) {
+                ExitTransition.None
+            } else {
+                tabExit(initialState.destination.topLevelIndex(), targetState.destination.topLevelIndex())
             }
         },
     ) {

@@ -1,11 +1,13 @@
 package com.aether.player.core.designsystem.component
 
 import android.os.Build
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -127,6 +129,7 @@ fun Modifier.liquidGlassSurface(
     val isDark = LocalIsDarkTheme.current
     val scheme = MaterialTheme.colorScheme
     val activeHaze = if (useDynamicBackdrop) (hazeState ?: LocalHazeState.current) else null
+    val liquid = isRefractiveGlass
 
     val blurDp = when (intensity) {
         AetherGlassIntensity.SUBTLE -> 14.dp
@@ -192,10 +195,12 @@ fun Modifier.liquidGlassSurface(
             .clip(shape)
             .hazeEffect(state = activeHaze) {
                 blurEnabled = true
-                blurRadius = blurDp
-                noiseFactor = 0.025f
+                // Haze has no lens or text mask. Retain enough blur for labels.
+                blurRadius = if (liquid) blurDp * 0.45f else blurDp
+                noiseFactor = if (liquid) 0f else 0.025f
                 backgroundColor = scheme.background
-                tints = listOf(HazeTint(color = dynamicTint))
+                val tint = if (liquid) dynamicTint.copy(alpha = dynamicTint.alpha * 0.68f) else dynamicTint
+                tints = listOf(HazeTint(color = tint))
                 fallbackTint = HazeTint(color = fallbackColor)
             }
     } else {
@@ -438,13 +443,15 @@ fun LiquidGlassProgressiveTopBar(
                 Spacer(modifier = Modifier.width(8.dp))
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Crossfade(title, animationSpec = tween(160), label = "sectionTitle") { label ->
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         text = subtitle,

@@ -10,6 +10,7 @@ import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -62,7 +63,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
@@ -71,6 +71,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -96,8 +97,14 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aether.player.core.common.format.MediaFormatters
 import com.aether.player.core.designsystem.component.AetherGlassIntensity
+import com.aether.player.core.designsystem.component.AetherModalBottomSheet
 import com.aether.player.core.designsystem.component.AetherSlimSlider
+import com.aether.player.core.designsystem.component.LocalMenuBackdrop
+import com.aether.player.core.designsystem.component.aetherBackdropSource
+import com.aether.player.core.designsystem.component.aetherFilterChipBorder
+import com.aether.player.core.designsystem.component.aetherFilterChipColors
 import com.aether.player.core.designsystem.component.liquidGlassSurface
+import com.aether.player.core.designsystem.component.rememberAetherBackdropState
 import com.aether.player.core.designsystem.theme.AetherHdrCyan
 import com.aether.player.core.designsystem.theme.AetherHiResGold
 import com.aether.player.core.designsystem.theme.isLiquidGlassStyle
@@ -154,6 +161,9 @@ fun VideoPlayerScreen(
     var unlockButtonVisible by remember { mutableStateOf(false) }
     var showTrackAndSubtitleSheet by remember { mutableStateOf(false) }
     var showToolsSheet by remember { mutableStateOf(false) }
+    val menuVisible = showTrackAndSubtitleSheet || showToolsSheet
+    // Never record the hardware video surface. The menu samples only the composited HUD.
+    val menuBackdrop = if (isLiquidGlassStyle && menuVisible) rememberAetherBackdropState() else null
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubProgress by remember { mutableFloatStateOf(0f) }
 
@@ -202,8 +212,8 @@ fun VideoPlayerScreen(
     }
 
     // Auto-hide controls after 4s while playing
-    LaunchedEffect(controlsVisible, state.isPlaying, isScrubbing, gestureState.isLocked) {
-        if (controlsVisible && state.isPlaying && !isScrubbing && !gestureState.isLocked) {
+    LaunchedEffect(controlsVisible, state.isPlaying, isScrubbing, gestureState.isLocked, menuVisible) {
+        if (controlsVisible && state.isPlaying && !isScrubbing && !gestureState.isLocked && !menuVisible) {
             delay(4_000L)
             controlsVisible = false
         }
@@ -482,9 +492,11 @@ fun VideoPlayerScreen(
         // 5. Full Control Overlay (hidden when locked)
         AnimatedVisibility(
             visible = controlsVisible && !gestureState.isLocked,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.fillMaxSize(),
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(150)),
+            modifier = Modifier.fillMaxSize().then(
+                if (menuBackdrop != null) Modifier.aetherBackdropSource(menuBackdrop) else Modifier,
+            ),
         ) {
             Box(
                 modifier = Modifier
@@ -754,55 +766,57 @@ fun VideoPlayerScreen(
         }
     }
 
-    // Track, External Subtitle (with GBK->UTF-8 auto-decode), Delay & Style Bottom Sheet
-    if (showTrackAndSubtitleSheet) {
-        ModalBottomSheet(onDismissRequest = { showTrackAndSubtitleSheet = false }) {
-            TrackAndSubtitleSheetContent(
-                tracks = state.tracks,
-                audioDelayMs = state.audioDelayMs,
-                subtitleDelayMs = state.subtitleDelayMs,
-                subtitleStyle = preferences.subtitleStyle,
-                onSelectTrack = { id ->
-                    viewModel.selectTrack(id)
-                },
-                onDisableSubtitles = viewModel::disableSubtitles,
-                onLoadExternalSubtitle = {
-                    subtitlePickerLauncher.launch(arrayOf("*/*"))
-                },
-                onAdjustAudioDelay = viewModel::adjustAudioDelay,
-                onResetAudioDelay = viewModel::resetAudioDelay,
-                onAdjustSubtitleDelay = viewModel::adjustSubtitleDelay,
-                onResetSubtitleDelay = viewModel::resetSubtitleDelay,
-                onUpdateSubtitleStyle = viewModel::updateSubtitleStyle,
-            )
+    CompositionLocalProvider(LocalMenuBackdrop provides menuBackdrop) {
+        // Track, External Subtitle (with GBK->UTF-8 auto-decode), Delay & Style Bottom Sheet
+        if (showTrackAndSubtitleSheet) {
+            AetherModalBottomSheet(onDismissRequest = { showTrackAndSubtitleSheet = false }) {
+                TrackAndSubtitleSheetContent(
+                    tracks = state.tracks,
+                    audioDelayMs = state.audioDelayMs,
+                    subtitleDelayMs = state.subtitleDelayMs,
+                    subtitleStyle = preferences.subtitleStyle,
+                    onSelectTrack = { id ->
+                        viewModel.selectTrack(id)
+                    },
+                    onDisableSubtitles = viewModel::disableSubtitles,
+                    onLoadExternalSubtitle = {
+                        subtitlePickerLauncher.launch(arrayOf("*/*"))
+                    },
+                    onAdjustAudioDelay = viewModel::adjustAudioDelay,
+                    onResetAudioDelay = viewModel::resetAudioDelay,
+                    onAdjustSubtitleDelay = viewModel::adjustSubtitleDelay,
+                    onResetSubtitleDelay = viewModel::resetSubtitleDelay,
+                    onUpdateSubtitleStyle = viewModel::updateSubtitleStyle,
+                )
+            }
         }
-    }
 
-    // Advanced Video Tools Bottom Sheet (Decoder, Aspect Ratios, Orientation, A-B Loop, Chapters, Background Audio)
-    if (showToolsSheet) {
-        ModalBottomSheet(onDismissRequest = { showToolsSheet = false }) {
-            VideoToolsSheetContent(
-                decoderMode = state.decoderMode,
-                aspectRatio = state.aspectRatio,
-                orientationMode = orientationMode,
-                backgroundAudioEnabled = state.backgroundAudioEnabled,
-                zoomScale = gestureState.zoomScale,
-                abLoopPointA = state.abLoop.pointAMs,
-                abLoopPointB = state.abLoop.pointBMs,
-                chapters = state.chapters,
-                onSelectDecoder = viewModel::setDecoderMode,
-                onSelectAspectRatio = viewModel::setAspectRatio,
-                onSelectOrientation = viewModel::setOrientationMode,
-                onToggleBackgroundAudio = viewModel::setBackgroundAudioEnabled,
-                onResetZoom = { gestureState = gestureMachine.resetZoom() },
-                onMarkA = viewModel::markAbPointA,
-                onMarkB = viewModel::markAbPointB,
-                onClearAb = viewModel::clearAbLoop,
-                onSelectChapter = { chapter ->
-                    viewModel.seekToChapter(chapter)
-                    showToolsSheet = false
-                },
-            )
+        // Advanced Video Tools Bottom Sheet (Decoder, Aspect Ratios, Orientation, A-B Loop, Chapters, Background Audio)
+        if (showToolsSheet) {
+            AetherModalBottomSheet(onDismissRequest = { showToolsSheet = false }) {
+                VideoToolsSheetContent(
+                    decoderMode = state.decoderMode,
+                    aspectRatio = state.aspectRatio,
+                    orientationMode = orientationMode,
+                    backgroundAudioEnabled = state.backgroundAudioEnabled,
+                    zoomScale = gestureState.zoomScale,
+                    abLoopPointA = state.abLoop.pointAMs,
+                    abLoopPointB = state.abLoop.pointBMs,
+                    chapters = state.chapters,
+                    onSelectDecoder = viewModel::setDecoderMode,
+                    onSelectAspectRatio = viewModel::setAspectRatio,
+                    onSelectOrientation = viewModel::setOrientationMode,
+                    onToggleBackgroundAudio = viewModel::setBackgroundAudioEnabled,
+                    onResetZoom = { gestureState = gestureMachine.resetZoom() },
+                    onMarkA = viewModel::markAbPointA,
+                    onMarkB = viewModel::markAbPointB,
+                    onClearAb = viewModel::clearAbLoop,
+                    onSelectChapter = { chapter ->
+                        viewModel.seekToChapter(chapter)
+                        showToolsSheet = false
+                    },
+                )
+            }
         }
     }
 }
@@ -956,12 +970,16 @@ private fun TrackAndSubtitleSheetContent(
             colors.forEach { (label, argb) ->
                 FilterChip(
                     selected = subtitleStyle.textColorArgb == argb,
+                    colors = aetherFilterChipColors(),
+                    border = aetherFilterChipBorder(subtitleStyle.textColorArgb == argb),
                     onClick = { onUpdateSubtitleStyle(subtitleStyle.copy(textColorArgb = argb)) },
                     label = { Text(label) },
                 )
             }
             FilterChip(
                 selected = subtitleStyle.bold,
+                colors = aetherFilterChipColors(),
+                border = aetherFilterChipBorder(subtitleStyle.bold),
                 onClick = { onUpdateSubtitleStyle(subtitleStyle.copy(bold = !subtitleStyle.bold)) },
                 label = { Text("粗体") },
             )
@@ -1008,6 +1026,8 @@ private fun VideoToolsSheetContent(
             ).forEach { (mode, label) ->
                 FilterChip(
                     selected = decoderMode == mode,
+                    colors = aetherFilterChipColors(),
+                    border = aetherFilterChipBorder(decoderMode == mode),
                     onClick = { onSelectDecoder(mode) },
                     label = { Text(label) },
                 )
@@ -1027,6 +1047,8 @@ private fun VideoToolsSheetContent(
                 }
                 FilterChip(
                     selected = aspectRatio == ratio,
+                    colors = aetherFilterChipColors(),
+                    border = aetherFilterChipBorder(aspectRatio == ratio),
                     onClick = { onSelectAspectRatio(ratio) },
                     label = { Text(label) },
                 )
@@ -1041,6 +1063,8 @@ private fun VideoToolsSheetContent(
             VideoOrientationMode.entries.forEach { mode ->
                 FilterChip(
                     selected = orientationMode == mode,
+                    colors = aetherFilterChipColors(),
+                    border = aetherFilterChipBorder(orientationMode == mode),
                     onClick = { onSelectOrientation(mode) },
                     label = { Text(mode.label) },
                 )

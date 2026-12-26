@@ -37,7 +37,6 @@ import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SdStorage
 import androidx.compose.material.icons.rounded.VideoFile
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -64,6 +63,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aether.player.core.common.format.MediaFormatters
 import com.aether.player.core.designsystem.component.AetherAdaptiveCard
+import com.aether.player.core.designsystem.component.AetherAlertDialog
 import com.aether.player.core.designsystem.component.AetherGlassIconButton
 import com.aether.player.core.designsystem.component.AetherGlassIntensity
 import com.aether.player.core.designsystem.component.QualityBadge
@@ -602,7 +602,7 @@ private fun AddSmbSourceDialog(
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
 
-    AlertDialog(
+    AetherAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("添加 SMB 局域网共享 (NAS)") },
         text = {
@@ -640,7 +640,7 @@ private fun AddWebDavSourceDialog(
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
 
-    AlertDialog(
+    AetherAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("添加 WebDAV 网盘 / NAS") },
         text = {
@@ -673,7 +673,7 @@ private fun DirectStreamUrlDialog(
     onPlay: (String) -> Unit,
 ) {
     var url by remember { mutableStateOf("") }
-    AlertDialog(
+    AetherAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("打开网络流媒体 (HLS / DASH / HTTP)") },
         text = {

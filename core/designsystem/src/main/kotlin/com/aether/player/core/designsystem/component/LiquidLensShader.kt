@@ -17,6 +17,7 @@ uniform float2 touchPos;
 uniform float touchGlow;
 uniform float isDark;
 uniform float artwork;
+uniform float3 canvasColor;
 uniform float4 selector; // center.xy and half extents.zw in the visible surface
 
 // Rounded box distance and its unit outward normal. The flat sections of the
@@ -55,7 +56,6 @@ half4 main(float2 fragCoord) {
     float fold = 0.78 * (1.0 - smoothstep(0.0, 0.29, u)) - 4.5 * u * slope * slope;
     float2 uv = fragCoord + n * fold * refractionStrength * (1.0 + 0.16 * direct);
     uv -= p * (0.010 + 0.008 * direct) * z;
-    float core = smoothstep(0.22, 0.90, u);
     float selLight = 0.0;
     float selShadow = 0.0;
     float selBody = 0.0;
@@ -77,53 +77,68 @@ half4 main(float2 fragCoord) {
         selBody = inside * lift;
     }
 
-    // The input is prefiltered once. Keep the lip crisp and diffuse fine
-    // lettering under the central reading area without flattening cover art.
+    // Fade dispersion all the way to zero before skipping its two extra taps.
     float3 scene = sampleScene(uv);
     if (u < 0.52) {
-        float2 prism = n * dispersionStrength * slope * slope;
+        float2 prism = n * dispersionStrength * slope * slope * (1.0 - smoothstep(0.22, 0.52, u));
         scene.r = sampleScene(uv + prism).r;
         scene.b = sampleScene(uv - prism).b;
     }
-    if (core > 0.001 && artwork < 0.5) {
-        float saturation = max(scene.r, max(scene.g, scene.b)) - min(scene.r, min(scene.g, scene.b));
-        float2 a = float2(0.32, 0.14) * band;
-        float2 b = float2(-a.y, a.x);
-        float3 neighbors = sampleScene(uv + a) + sampleScene(uv - a)
-                         + sampleScene(uv + b) + sampleScene(uv - b);
-        scene = mix(scene, neighbors * 0.25, core * (0.78 - 0.46 * smoothstep(0.06, 0.32, saturation)));
-    }
-    float gray = dot(scene, float3(0.2126, 0.7152, 0.0722));
+    float3 luma = float3(0.2126, 0.7152, 0.0722);
+    float gray = dot(scene, luma);
     float3 chroma = scene - float3(gray);
-    float ink = 1.0 - smoothstep(0.03, 0.22, length(chroma));
-    float3 color = float3(gray) + vibrancy * chroma;
 
-    // Compress luminance contrast more than chroma. Dark glass must remain
-    // visible over a black OLED canvas as well as over bright artwork.
-    float3 base = isDark > 0.5 ? float3(0.132, 0.139, 0.154) : float3(0.994, 0.996, 1.0);
-    float veil = mix(0.12, 0.34, core) + ink * (0.40 + core * 0.15);
-    // Artwork is already softened and has no underlying list text to suppress.
-    if (artwork > 0.5) veil = 0.14 + 0.11 * core;
-    color = mix(color, base, veil - 0.07 * selBody);
-    color = mix(color, tintColor.rgb, tintColor.a * 0.38);
-    float limit = isDark > 0.5 ? smoothstep(0.29, 0.78, gray)
-                                : 1.0 - smoothstep(0.08, 0.70, gray);
-    color = mix(color, base, limit * (0.13 + 0.34 * core));
+    // A soft knee keeps a gradient continuous as it crosses the label's
+    // contrast threshold. Outside the knee the original limits still apply.
+    float gap = isDark > 0.5 ? gray - 0.36 : 0.59 - gray;
+    float knee = 0.06;
+    float ramp = clamp(gap + knee, 0.0, 2.0 * knee);
+    float correction = max(gap - knee, 0.0) + ramp * ramp / (4.0 * knee);
+    float3 color = scene + correction * (isDark > 0.5 ? -0.90 : 0.90);
+    color = mix(color, tintColor.rgb, tintColor.a * 0.11);
+    float2 lightDir = float2(-0.48, -0.877);
+    if (artwork > 0.5) {
+        // Use one exposure across the whole button. The bevel changes the
+        // sampled position, chroma and lighting, never the underlying tint.
+        color += (vibrancy - 1.0) * chroma * slope * slope;
+        // Spread the light across round controls and pills. Screen-space
+        // coordinates stay continuous where the nearest edge changes.
+        float roundness = r / min(halfSize.x, halfSize.y);
+        float tilt = dot(p / halfSize, lightDir);
+        color += 0.039 * tilt * smoothstep(0.76, 1.0, roundness);
+    } else {
+        // Suppress high-contrast list ink towards the actual canvas, even on
+        // OLED black. Keep a trace of the unmasked scene at the outer lip.
+        float contrast = abs(dot(color - canvasColor, luma));
+        float neutral = 1.0 - smoothstep(0.065, 0.245, length(chroma));
+        color = mix(color, canvasColor, neutral * contrast / (contrast + 0.080));
+        if (u < 1.0) {
+            float3 base = isDark > 0.5 ? float3(0.132, 0.139, 0.154) : float3(0.994, 0.996, 1.0);
+            float ink = 1.0 - smoothstep(0.03, 0.22, length(chroma));
+            float3 rim = mix(float3(gray) + vibrancy * chroma, base, 0.12 + 0.40 * ink - 0.07 * selBody);
+            rim = mix(rim, tintColor.rgb, tintColor.a * 0.38);
+            float limit = isDark > 0.5 ? smoothstep(0.29, 0.78, gray)
+                                        : 1.0 - smoothstep(0.08, 0.70, gray);
+            rim = mix(rim, base, limit * 0.13);
+            color = mix(color, rim, slope * slope);
+        }
+    }
     color *= 1.0 - selShadow;
 
     // Grazing highlights, with a distinct upper-left and lower-right glint.
     float px = max(1.1, bezelWidth * 0.066);
     float lip = 1.0 - smoothstep(0.0, px * 1.12, d);
-    float facing = dot(n, float2(-0.48, -0.877));
+    float facing = dot(n, lightDir);
     float glint = pow(abs(facing), 5.0);
     float edge = 1.0 - smoothstep(0.0, px * 2.9, d);
-    float caustic = (1.0 - smoothstep(0.0, 0.20, abs(u - 0.24))) * glint;
+    // A second peak inside a small button reads as a concentric ring.
+    float caustic = slope * slope * glint;
     float reflection = lip * (0.11 + glint * (0.56 + 0.21 * facing))
                      + caustic * (0.05 + 0.08 * direct);
     reflection += direct * (0.05 + 0.32 * edge) + selLight;
     color *= 1.0 - edge * (1.0 - lip) * (0.075 - 0.044 * facing);
     // Fade directional lighting before the nearest edge changes on the flat face.
-    reflection += artwork * (0.055 * slope + 0.12 * lip) * (0.5 + 0.5 * facing);
+    reflection += artwork * (0.070 * slope * slope + 0.12 * lip) * (0.5 + 0.5 * facing);
     // A small caustic along the arc keeps its silhouette readable on black.
     reflection += (0.07 + 0.105 * glint) * edge * (1.0 - gray);
     color = mix(color, float3(1.0), clamp(reflection * rimIntensity, 0.0, 1.0));

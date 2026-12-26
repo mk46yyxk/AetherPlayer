@@ -1,32 +1,42 @@
 package com.aether.player.feature.music
 
-import android.graphics.BitmapFactory
-import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.ArrowDownward
@@ -49,25 +59,22 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,21 +82,23 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.CompositionLocalProvider
 import android.os.Build
+import com.aether.player.core.designsystem.component.AetherAlertDialog
+import com.aether.player.core.designsystem.component.AetherModalBottomSheet
+import com.aether.player.core.designsystem.component.LocalMenuBackdrop
+import com.aether.player.core.designsystem.component.aetherFilterChipBorder
+import com.aether.player.core.designsystem.component.aetherFilterChipColors
 import com.aether.player.core.designsystem.theme.LocalHazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.palette.graphics.Palette
 import coil3.compose.AsyncImage
 import com.aether.player.core.common.format.MediaFormatters
 import com.aether.player.core.designsystem.component.AetherAmbientBackdrop
@@ -100,7 +109,6 @@ import com.aether.player.core.designsystem.component.AppleLiquidGlassBox
 import com.aether.player.core.designsystem.component.LocalBackdropState
 import com.aether.player.core.designsystem.component.QualityBadge
 import com.aether.player.core.designsystem.component.aetherBackdropSource
-import com.aether.player.core.designsystem.component.liquidGlassSurface
 import com.aether.player.core.designsystem.component.rememberAetherBackdropState
 import com.aether.player.core.designsystem.component.rememberWindowLaunchAnchor
 import com.aether.player.core.designsystem.theme.AetherHiResGold
@@ -108,15 +116,12 @@ import com.aether.player.core.designsystem.theme.AetherHiResGoldLight
 import com.aether.player.core.designsystem.theme.LocalIsDarkTheme
 import com.aether.player.core.designsystem.theme.isLiquidGlassStyle
 import com.aether.player.core.model.AudioSignalPath
-import com.aether.player.core.model.LyricsDocument
 import com.aether.player.core.model.PlayableMedia
 import com.aether.player.core.model.RepeatMode
 import com.aether.player.core.model.SleepTimerState
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun MusicPlayerScreen(
     onBack: () -> Unit,
@@ -124,7 +129,6 @@ fun MusicPlayerScreen(
     modifier: Modifier = Modifier,
     viewModel: MusicLibraryViewModel = hiltViewModel(),
 ) {
-    val context = LocalContext.current
     val state by viewModel.playbackState.collectAsStateWithLifecycle()
     val lyricsDoc by viewModel.lyricsDocument.collectAsStateWithLifecycle()
     val lyricsUserOffsetMs by viewModel.lyricsUserOffsetMs.collectAsStateWithLifecycle()
@@ -132,43 +136,17 @@ fun MusicPlayerScreen(
 
     val currentAudio = (state.currentMedia as? PlayableMedia.Audio)?.track
 
-    var showLyricsView by remember { mutableStateOf(false) }
-    var lyricsFontSizeSp by remember { mutableFloatStateOf(20f) }
+    var showLyricsView by rememberSaveable { mutableStateOf(false) }
+    var lyricsFontSizeSp by rememberSaveable { mutableFloatStateOf(20f) }
     var showSignalPathDialog by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showSleepTimerSheet by remember { mutableStateOf(false) }
     var showSpeedSheet by remember { mutableStateOf(false) }
     var showTagEditor by remember { mutableStateOf(false) }
 
-    // Palette-extracted ambient gradient from album artwork
-    val fallbackColor = MaterialTheme.colorScheme.primaryContainer
+    val artwork = rememberAlbumBackdrop(currentAudio?.albumId)
     val surfaceColor = MaterialTheme.colorScheme.surface
-    var extractedTopColor by remember { mutableStateOf(fallbackColor) }
-
-    LaunchedEffect(currentAudio?.albumId) {
-        val albumId = currentAudio?.albumId
-        if (albumId == null || albumId <= 0L) {
-            extractedTopColor = fallbackColor
-            return@LaunchedEffect
-        }
-        val swatchColor = withContext(Dispatchers.IO) {
-            runCatching {
-                val uri = Uri.parse("content://media/external/audio/albumart/$albumId")
-                context.contentResolver.openInputStream(uri)?.use { stream ->
-                    val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
-                    val bmp = BitmapFactory.decodeStream(stream, null, opts) ?: return@use null
-                    val palette = Palette.from(bmp).generate()
-                    bmp.recycle()
-                    palette.darkMutedSwatch?.rgb
-                        ?: palette.darkVibrantSwatch?.rgb
-                        ?: palette.mutedSwatch?.rgb
-                        ?: palette.vibrantSwatch?.rgb
-                }
-            }.getOrNull()
-        }
-        extractedTopColor = swatchColor?.let { Color(it).copy(alpha = 0.55f) } ?: fallbackColor
-    }
-
+    val extractedTopColor = artwork?.ambient?.copy(alpha = 0.55f) ?: MaterialTheme.colorScheme.primaryContainer
     val animatedTopColor by animateColorAsState(
         targetValue = extractedTopColor,
         animationSpec = tween(durationMillis = 650),
@@ -187,12 +165,11 @@ fun MusicPlayerScreen(
     val isGlass = isLiquidGlassStyle
     val liquid = com.aether.player.core.designsystem.theme.isRefractiveGlass
 
-    val playerContent: @Composable () -> Unit = {
+    val coverPage: @Composable () -> Unit = {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
+                .windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout))
                 .padding(horizontal = if (isGlass) 16.dp else 20.dp, vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -276,11 +253,11 @@ fun MusicPlayerScreen(
                     modifier = Modifier.align(Alignment.CenterEnd),
                     horizontalArrangement = Arrangement.spacedBy(if (isGlass) 8.dp else 0.dp),
                 ) {
-                    AetherGlassIconButton(onClick = { showLyricsView = !showLyricsView }, useDynamicBackdrop = true) {
+                    AetherGlassIconButton(onClick = { showLyricsView = true }, useDynamicBackdrop = true) {
                         Icon(
                             imageVector = Icons.Rounded.Lyrics,
                             contentDescription = "切换歌词",
-                            tint = if (showLyricsView) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            tint = MaterialTheme.colorScheme.onSurface,
                         )
                     }
                     AetherGlassIconButton(onClick = { showSignalPathDialog = true }, useDynamicBackdrop = true) {
@@ -293,123 +270,57 @@ fun MusicPlayerScreen(
                 }
             }
 
-            // Center Stage: Cover Artwork <-> Synced Lyrics
+            // The whole cover page transitions away, including the transport deck.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
                 contentAlignment = Alignment.Center,
             ) {
-                AnimatedContent(
-                    targetState = showLyricsView,
-                    label = "coverLyricsSwitch",
-                ) { showingLyrics ->
-                    if (!showingLyrics) {
-                        if (isGlass) {
-                            // Sleek Apple Liquid Glass optical crystal bezel refracting the real album backdrop
-                            AppleLiquidGlassBox(
-                                shape = RoundedCornerShape(30.dp),
-                                cornerRadius = 30.dp,
-                                intensity = AetherGlassIntensity.SUBTLE,
-                                useDynamicBackdrop = true,
-                                modifier = Modifier
-                                    .fillMaxWidth(0.84f)
-                                    .aspectRatio(1f),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(6.dp)
-                                        .clip(RoundedCornerShape(24.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                        .clickable { showLyricsView = true },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.MusicNote,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(72.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    val albumId = currentAudio?.albumId
-                                    if (albumId != null && albumId > 0L) {
-                                        AsyncImage(
-                                            model = "content://media/external/audio/albumart/$albumId",
-                                            contentDescription = currentAudio.album,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize(),
-                                        )
-                                    }
-                                }
-                            }
-                        } else {
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth(0.84f)
-                                    .aspectRatio(1f)
-                                    .clickable { showLyricsView = true },
-                                shape = RoundedCornerShape(28.dp),
-                                tonalElevation = 6.dp,
-                                shadowElevation = 10.dp,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.MusicNote,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(72.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    val albumId = currentAudio?.albumId
-                                    if (albumId != null && albumId > 0L) {
-                                        AsyncImage(
-                                            model = "content://media/external/audio/albumart/$albumId",
-                                            contentDescription = currentAudio.album,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize(),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        Box(
-                            modifier = if (isGlass) {
-                                Modifier
-                                    .fillMaxSize()
-                                    .padding(vertical = 8.dp)
-                                    .liquidGlassSurface(
-                                        shape = RoundedCornerShape(28.dp),
-                                        intensity = AetherGlassIntensity.REGULAR,
-                                        useDynamicBackdrop = true,
-                                    )
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                            } else {
-                                Modifier.fillMaxSize()
-                            },
-                        ) {
-                            SyncedLyricsPane(
-                                document = lyricsDoc,
-                                positionMs = state.positionMs,
-                                userOffsetMs = lyricsUserOffsetMs,
-                                fontSizeSp = lyricsFontSizeSp,
-                                onSeekToMs = viewModel::seekTo,
-                                onAdjustOffset = viewModel::adjustLyricsOffset,
-                                onResetOffset = viewModel::resetLyricsOffset,
-                                onCycleFontSize = {
-                                    lyricsFontSizeSp = when {
-                                        lyricsFontSizeSp < 20f -> 20f
-                                        lyricsFontSizeSp < 24f -> 24f
-                                        else -> 16f
-                                    }
-                                },
+                val artwork: @Composable () -> Unit = {
+                    Box(
+                        Modifier.fillMaxSize()
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Rounded.MusicNote,
+                            contentDescription = null,
+                            modifier = Modifier.size(72.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        val albumId = currentAudio?.albumId
+                        if (albumId != null && albumId > 0L) {
+                            AsyncImage(
+                                model = "content://media/external/audio/albumart/$albumId",
+                                contentDescription = currentAudio.album,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
                             )
                         }
                     }
+                }
+                val cover = Modifier.fillMaxWidth(0.84f).wrapContentSize().aspectRatio(1f)
+                    .clickable(interactionSource = null, indication = null, onClickLabel = "全屏歌词") {
+                        showLyricsView = true
+                    }
+                if (isGlass) {
+                    AppleLiquidGlassBox(
+                        shape = RoundedCornerShape(30.dp),
+                        cornerRadius = 30.dp,
+                        intensity = AetherGlassIntensity.SUBTLE,
+                        modifier = cover,
+                    ) {
+                        Box(Modifier.padding(6.dp)) { artwork() }
+                    }
+                } else {
+                    Surface(
+                        modifier = cover,
+                        shape = RoundedCornerShape(24.dp),
+                        tonalElevation = 6.dp,
+                        shadowElevation = 10.dp,
+                    ) { artwork() }
                 }
             }
 
@@ -417,6 +328,13 @@ fun MusicPlayerScreen(
 
             // Compact Lower Control Deck: sleek condensed Apple Liquid Glass Deck vs minimal Solid Deck
             val deckInnerContent: @Composable () -> Unit = {
+                // Keep timestamps and icons legible as the glass transmits
+                // more of the artwork's mid-tones.
+                val secondaryColor = if (liquid) {
+                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -468,7 +386,7 @@ fun MusicPlayerScreen(
                                         listOf(it.artist, it.album).filter { s -> s.isNotBlank() }.joinToString(" · ")
                                     }?.ifBlank { "未知艺术家" } ?: "本地无损音频",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = secondaryColor,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false),
@@ -485,7 +403,7 @@ fun MusicPlayerScreen(
                                         Text(
                                             text = modeTag,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = secondaryColor,
                                             maxLines = 1,
                                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                         )
@@ -501,7 +419,7 @@ fun MusicPlayerScreen(
                                 Icon(
                                     imageVector = if (currentAudio.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                     contentDescription = "收藏",
-                                    tint = if (currentAudio.isFavorite) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    tint = if (currentAudio.isFavorite) MaterialTheme.colorScheme.error else secondaryColor,
                                     modifier = Modifier.size(21.dp),
                                 )
                             }
@@ -540,7 +458,7 @@ fun MusicPlayerScreen(
                         Text(
                             text = MediaFormatters.formatDuration(displayedMs),
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = secondaryColor,
                         )
                         if (abs(state.playbackSpeed - 1.0f) >= 0.01f) {
                             Text(
@@ -556,7 +474,7 @@ fun MusicPlayerScreen(
                         Text(
                             text = MediaFormatters.formatDuration(state.durationMs),
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = secondaryColor,
                         )
                     }
 
@@ -575,7 +493,7 @@ fun MusicPlayerScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Shuffle,
                                 contentDescription = "随机播放",
-                                tint = if (state.shuffleEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = if (state.shuffleEnabled) MaterialTheme.colorScheme.primary else secondaryColor,
                                 modifier = Modifier.size(20.dp),
                             )
                         }
@@ -628,7 +546,7 @@ fun MusicPlayerScreen(
                             Icon(
                                 imageVector = if (state.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                                 contentDescription = "循环模式",
-                                tint = if (state.repeatMode != RepeatMode.OFF) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = if (state.repeatMode != RepeatMode.OFF) MaterialTheme.colorScheme.primary else secondaryColor,
                                 modifier = Modifier.size(20.dp),
                             )
                         }
@@ -655,7 +573,7 @@ fun MusicPlayerScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Equalizer,
                                 contentDescription = "均衡器与 DSP",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = secondaryColor,
                                 modifier = Modifier.size(20.dp),
                             )
                         }
@@ -666,7 +584,7 @@ fun MusicPlayerScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Bedtime,
                                 contentDescription = "睡眠定时",
-                                tint = if (sleepTimer.isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = if (sleepTimer.isActive) MaterialTheme.colorScheme.primary else secondaryColor,
                                 modifier = Modifier.size(20.dp),
                             )
                         }
@@ -686,7 +604,7 @@ fun MusicPlayerScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.Speed,
                                     contentDescription = "倍速",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    tint = secondaryColor,
                                     modifier = Modifier.size(20.dp),
                                 )
                             }
@@ -699,7 +617,7 @@ fun MusicPlayerScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.Edit,
                                     contentDescription = "编辑标签",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    tint = secondaryColor,
                                     modifier = Modifier.size(19.dp),
                                 )
                             }
@@ -711,7 +629,7 @@ fun MusicPlayerScreen(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
                                 contentDescription = "播放队列",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = secondaryColor,
                                 modifier = Modifier.size(20.dp),
                             )
                         }
@@ -735,9 +653,57 @@ fun MusicPlayerScreen(
         }
     }
 
-    if (isGlass) {
+    BackHandler(enabled = showLyricsView) { showLyricsView = false }
+    val playerContent: @Composable () -> Unit = {
+        AnimatedContent(
+            targetState = showLyricsView,
+            modifier = Modifier.fillMaxSize(),
+            transitionSpec = {
+                val pivot = TransformOrigin(0.5f, 0.39f)
+                val enter = scaleIn(
+                    initialScale = if (targetState) 0.87f else 0.92f,
+                    transformOrigin = pivot,
+                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 390f),
+                ) + fadeIn(tween(190, delayMillis = 45))
+                val exit = scaleOut(
+                    targetScale = if (targetState) 1.07f else 0.89f,
+                    transformOrigin = pivot,
+                    animationSpec = tween(185),
+                ) + fadeOut(tween(145))
+                (enter togetherWith exit).using(null)
+            },
+            label = "fullscreenLyrics",
+        ) { lyrics ->
+            if (lyrics) {
+                FullscreenLyrics(
+                    accent = artwork?.accent,
+                    title = state.currentMedia?.title ?: "正在播放",
+                    artist = currentAudio?.artist.orEmpty(),
+                    document = lyricsDoc,
+                    positionMs = state.positionMs,
+                    userOffsetMs = lyricsUserOffsetMs,
+                    fontSizeSp = lyricsFontSizeSp,
+                    onClose = { showLyricsView = false },
+                    onSeekToMs = viewModel::seekTo,
+                    onAdjustOffset = viewModel::adjustLyricsOffset,
+                    onResetOffset = viewModel::resetLyricsOffset,
+                    onCycleFontSize = {
+                        lyricsFontSizeSp = when {
+                            lyricsFontSizeSp < 20f -> 20f
+                            lyricsFontSizeSp < 24f -> 24f
+                            else -> 16f
+                        }
+                    },
+                )
+            } else {
+                coverPage()
+            }
+        }
+    }
+
+    val playerBackdropState = if (isGlass) rememberAetherBackdropState(overArtwork = true) else null
+    if (playerBackdropState != null) {
         val playerHazeState = rememberHazeState()
-        val playerBackdropState = rememberAetherBackdropState(overArtwork = true)
         Box(modifier = modifier.fillMaxSize()) {
             // Dynamic live backdrop layer: full-bleed blurred album artwork + Palette aurora
             Box(
@@ -778,6 +744,7 @@ fun MusicPlayerScreen(
                         )
                     }
                 }
+                LyricsBackdrop(showLyricsView, artwork)
             }
 
             // Floating Apple Liquid Glass controls dynamically refracting the real album artwork
@@ -802,226 +769,87 @@ fun MusicPlayerScreen(
                     ),
                 ),
         ) {
+            LyricsBackdrop(showLyricsView, artwork)
             playerContent()
         }
     }
 
-    if (showSignalPathDialog) {
-        SignalPathInspectorDialog(
-            signalPath = state.signalPath,
-            onOpenDsp = {
-                showSignalPathDialog = false
-                onOpenDspControl()
-            },
-            onDismiss = { showSignalPathDialog = false },
-        )
-    }
-
-    if (showQueueSheet) {
-        ModalBottomSheet(onDismissRequest = { showQueueSheet = false }) {
-            PlaybackQueueSheetContent(
-                queue = state.queue,
-                currentIndex = state.currentQueueIndex,
-                onSelectIndex = {
-                    viewModel.skipToQueueIndex(it)
-                    showQueueSheet = false
+    CompositionLocalProvider(LocalMenuBackdrop provides playerBackdropState) {
+        if (showSignalPathDialog) {
+            SignalPathInspectorDialog(
+                signalPath = state.signalPath,
+                onOpenDsp = {
+                    showSignalPathDialog = false
+                    onOpenDspControl()
                 },
-                onMoveUp = { idx -> viewModel.moveQueueItem(idx, idx - 1) },
-                onMoveDown = { idx -> viewModel.moveQueueItem(idx, idx + 1) },
-                onRemove = viewModel::removeFromQueue,
-                onClear = {
-                    viewModel.clearQueue()
-                    showQueueSheet = false
-                },
-                onSaveAsPlaylist = { name ->
-                    viewModel.saveCurrentQueueAsPlaylist(name)
-                },
+                onDismiss = { showSignalPathDialog = false },
             )
         }
-    }
 
-    if (showSleepTimerSheet) {
-        ModalBottomSheet(onDismissRequest = { showSleepTimerSheet = false }) {
-            SleepTimerSheetContent(
-                timerState = sleepTimer,
-                onSelectMinutes = { mins ->
-                    viewModel.startSleepTimerMinutes(mins)
-                    showSleepTimerSheet = false
-                },
-                onEndOfTrack = {
-                    viewModel.startSleepTimerEndOfTrack()
-                    showSleepTimerSheet = false
-                },
-                onCancel = {
-                    viewModel.cancelSleepTimer()
-                    showSleepTimerSheet = false
-                },
-            )
-        }
-    }
-
-    if (showSpeedSheet) {
-        ModalBottomSheet(onDismissRequest = { showSpeedSheet = false }) {
-            PlaybackSpeedSheetContent(
-                currentSpeed = state.playbackSpeed,
-                onSelectSpeed = { spd ->
-                    viewModel.setPlaybackSpeed(spd)
-                    showSpeedSheet = false
-                },
-            )
-        }
-    }
-
-    if (showTagEditor && currentAudio != null) {
-        AudioTagEditorDialog(
-            track = currentAudio,
-            onDismiss = { showTagEditor = false },
-            onSave = { edit ->
-                viewModel.updateTrackTags(currentAudio.id, edit)
-                showTagEditor = false
-            },
-        )
-    }
-}
-
-@Composable
-private fun SyncedLyricsPane(
-    document: LyricsDocument?,
-    positionMs: Long,
-    userOffsetMs: Long,
-    fontSizeSp: Float,
-    onSeekToMs: (Long) -> Unit,
-    onAdjustOffset: (Long) -> Unit,
-    onResetOffset: () -> Unit,
-    onCycleFontSize: () -> Unit,
-) {
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        if (document == null || document.lines.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("未找到歌词", style = MaterialTheme.typography.titleMedium)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "支持同目录同名 .lrc 歌词文件与音频内嵌 LYRICS 标签",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
-            return
-        }
-
-        val effectiveOffset = document.offsetMs + userOffsetMs
-        val activeIndex = remember(document, positionMs, effectiveOffset) {
-            if (!document.isSynced) -1 else {
-                val adj = positionMs + effectiveOffset
-                document.lines.indexOfLast { it.startTimeMs <= adj }
-            }
-        }
-
-        val listState = rememberLazyListState()
-        LaunchedEffect(activeIndex) {
-            if (activeIndex >= 0) {
-                listState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))
-            }
-        }
-
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            contentPadding = PaddingValues(vertical = 48.dp, horizontal = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            itemsIndexed(document.lines) { idx, line ->
-                val isActive = idx == activeIndex
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(enabled = document.isSynced) {
-                            onSeekToMs((line.startTimeMs - effectiveOffset).coerceAtLeast(0L))
-                        }
-                        .padding(vertical = 4.dp, horizontal = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = line.text,
-                        fontSize = if (isActive) (fontSizeSp + 2f).sp else fontSizeSp.sp,
-                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
-                        color = if (isActive) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f)
-                        },
-                        textAlign = TextAlign.Center,
-                    )
-                    if (!line.translation.isNullOrBlank()) {
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = line.translation!!,
-                            fontSize = (fontSizeSp - 4f).coerceAtLeast(12f).sp,
-                            color = if (isActive) {
-                                MaterialTheme.colorScheme.onSurface
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
-                            },
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                }
-            }
-        }
-
-        // Offset & font controls (single-line compact pills so labels never wrap)
-        val conciseSource = remember(document.source) {
-            document.source.substringBefore(" (").ifBlank { "歌词" }
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 4.dp, start = 4.dp, end = 4.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextButton(
-                onClick = { onAdjustOffset(-500L) },
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-            ) {
-                Text("-0.5s", maxLines = 1, softWrap = false)
-            }
-            TextButton(
-                onClick = onResetOffset,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                modifier = Modifier.weight(1f, fill = false),
-            ) {
-                Text(
-                    text = if (userOffsetMs == 0L) conciseSource else "${userOffsetMs / 1000f}s",
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+        if (showQueueSheet) {
+            AetherModalBottomSheet(onDismissRequest = { showQueueSheet = false }) {
+                PlaybackQueueSheetContent(
+                    queue = state.queue,
+                    currentIndex = state.currentQueueIndex,
+                    onSelectIndex = {
+                        viewModel.skipToQueueIndex(it)
+                        showQueueSheet = false
+                    },
+                    onMoveUp = { idx -> viewModel.moveQueueItem(idx, idx - 1) },
+                    onMoveDown = { idx -> viewModel.moveQueueItem(idx, idx + 1) },
+                    onRemove = viewModel::removeFromQueue,
+                    onClear = {
+                        viewModel.clearQueue()
+                        showQueueSheet = false
+                    },
+                    onSaveAsPlaylist = { name ->
+                        viewModel.saveCurrentQueueAsPlaylist(name)
+                    },
                 )
             }
-            TextButton(
-                onClick = { onAdjustOffset(500L) },
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-            ) {
-                Text("+0.5s", maxLines = 1, softWrap = false)
+        }
+
+        if (showSleepTimerSheet) {
+            AetherModalBottomSheet(onDismissRequest = { showSleepTimerSheet = false }) {
+                SleepTimerSheetContent(
+                    timerState = sleepTimer,
+                    onSelectMinutes = { mins ->
+                        viewModel.startSleepTimerMinutes(mins)
+                        showSleepTimerSheet = false
+                    },
+                    onEndOfTrack = {
+                        viewModel.startSleepTimerEndOfTrack()
+                        showSleepTimerSheet = false
+                    },
+                    onCancel = {
+                        viewModel.cancelSleepTimer()
+                        showSleepTimerSheet = false
+                    },
+                )
             }
-            TextButton(
-                onClick = onCycleFontSize,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-            ) {
-                Text("字号", maxLines = 1, softWrap = false)
+        }
+
+        if (showSpeedSheet) {
+            AetherModalBottomSheet(onDismissRequest = { showSpeedSheet = false }) {
+                PlaybackSpeedSheetContent(
+                    currentSpeed = state.playbackSpeed,
+                    onSelectSpeed = { spd ->
+                        viewModel.setPlaybackSpeed(spd)
+                        showSpeedSheet = false
+                    },
+                )
             }
+        }
+
+        if (showTagEditor && currentAudio != null) {
+            AudioTagEditorDialog(
+                track = currentAudio,
+                onDismiss = { showTagEditor = false },
+                onSave = { edit ->
+                    viewModel.updateTrackTags(currentAudio.id, edit)
+                    showTagEditor = false
+                },
+            )
         }
     }
 }
@@ -1113,7 +941,7 @@ private fun PlaybackQueueSheetContent(
 
     if (showSaveDialog) {
         var name by remember { mutableStateOf("") }
-        AlertDialog(
+        AetherAlertDialog(
             onDismissRequest = { showSaveDialog = false },
             title = { Text("将队列保存为歌单") },
             text = {
@@ -1148,7 +976,7 @@ private fun PlaybackSpeedSheetContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -1181,7 +1009,7 @@ private fun PlaybackSpeedSheetContent(
                         color = if (selected) {
                             MaterialTheme.colorScheme.primaryContainer
                         } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
+                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isLiquidGlassStyle) 0.48f else 1f)
                         },
                         border = BorderStroke(
                             width = if (selected) 1.5.dp else 1.dp,
@@ -1228,7 +1056,7 @@ private fun SleepTimerSheetContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -1245,7 +1073,7 @@ private fun SleepTimerSheetContent(
                             .weight(1f)
                             .height(42.dp),
                         shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isLiquidGlassStyle) 0.48f else 1f),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     ) {
                         Box(
@@ -1265,6 +1093,8 @@ private fun SleepTimerSheetContent(
         }
         FilterChip(
             selected = timerState.isActive && timerState.stopAtEndOfTrack,
+            colors = aetherFilterChipColors(),
+            border = aetherFilterChipBorder(timerState.isActive && timerState.stopAtEndOfTrack),
             onClick = onEndOfTrack,
             label = { Text("播完当前曲目后停止") },
         )
@@ -1281,7 +1111,7 @@ private fun SignalPathInspectorDialog(
     onOpenDsp: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    AetherAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("音频信号链路 (Audio Path)") },
         text = {
@@ -1319,7 +1149,14 @@ private fun SignalPathInspectorDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onOpenDsp) { Text("打开 DSP 控制台") }
+            val (anchor, capture) = rememberWindowLaunchAnchor()
+            TextButton(
+                onClick = {
+                    capture()
+                    onOpenDsp()
+                },
+                modifier = anchor,
+            ) { Text("打开 DSP 控制台") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("关闭") }

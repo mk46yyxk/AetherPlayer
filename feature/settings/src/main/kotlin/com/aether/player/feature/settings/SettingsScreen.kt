@@ -387,7 +387,7 @@ fun SettingsScreen(
                         context.packageManager.getPackageInfo(context.packageName, 0)
                     }
                     info.versionName
-                }.getOrNull()?.takeIf { it.isNotBlank() } ?: "1.2.7"
+                }.getOrNull()?.takeIf { it.isNotBlank() } ?: "1.2.8"
             }
             val aboutContent: @Composable ColumnScope.() -> Unit = {
                 Text("版本：AetherPlayer v$appVersionName", style = MaterialTheme.typography.titleSmall)

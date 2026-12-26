@@ -1,11 +1,13 @@
-# AetherPlayer v1.2.7 — 安卓全能无损音视频媒体播放器
+# AetherPlayer v1.2.8 — 安卓全能无损音视频媒体播放器
 
 AetherPlayer 是一款原生 Android 媒体播放器，支持无损音乐、本地与局域网视频，以及可插拔的播放引擎。
 
 ## 核心特性总览
 - **三种界面风格**。在「设置 → 界面设计风格与布局」中预览和切换纯色极简、亚克力与液态玻璃。风格偏好可随 JSON 备份恢复。
   - 亚克力柔化背景，液态玻璃在 Android 13 及以上使用 AGSL 实现边缘折射和触控高光。低版本或着色器不可用时回退到毛玻璃效果。
-  - 左右拖动底栏选中框可切换音乐、视频、浏览和设置。音乐播放页面板会随专辑封面取色。
+  - 左右拖动底栏选中框可切换音乐、视频、浏览和设置。页面从点击位置展开，子菜单和弹窗跟随所选风格。
+- **全屏歌词**。轻点专辑封面进入歌词页，再点一次返回。长按同步歌词可跳转到对应位置，也可调整字号和时间偏移。
+  - 歌词背景使用高斯模糊的专辑封面，切歌时平滑过渡到新配色。没有封面时使用主题渐变。
 - **双引擎可插拔架构**：
   - **主引擎 (`:core:player-media3`)**：AndroidX Media3 `1.8.0` + NextLib `1.8.0-0.9.0`（FFmpeg / `dav1d` AV1 / `libass` ASS 特效字幕）+ `MediaSessionService` 锁屏/通知栏/蓝牙控制。
   - **专业兜底引擎 (`:core:player-mpv`)**：内置 `libmpv`，在自动模式下零侵入接管 **DSD (`.dsf`/`.dff`)、APE、WavPack、RMVB、WMV** 等长尾格式，也支持在设置中一键切换为全局 MPV 引擎。
@@ -41,7 +43,7 @@ AetherPlayer 是一款原生 Android 媒体播放器，支持无损音乐、本�
 .\gradlew.bat :app:assembleRelease
 
 # 运行全工程 18 模块单元测试
-.\gradlew.bat :core:model:test :core:player-api:test :core:domain:test :core:common:testDebugUnitTest :core:media-scanner:testDebugUnitTest :core:player-media3:testDebugUnitTest :core:player-mpv:testDebugUnitTest :core:datasource-network:testDebugUnitTest :feature:video:testDebugUnitTest
+.\gradlew.bat test
 ```
 
 ## 后续扩展新功能指南

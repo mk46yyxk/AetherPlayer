@@ -25,8 +25,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
@@ -51,11 +53,10 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -63,7 +64,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -90,8 +90,12 @@ import com.aether.player.core.common.format.MediaFormatters
 import com.aether.player.core.common.text.TextCharsetDecoder
 import com.aether.player.core.designsystem.component.AetherAdaptiveCard
 import com.aether.player.core.designsystem.component.AetherAdaptiveSearchField
+import com.aether.player.core.designsystem.component.AetherAlertDialog
+import com.aether.player.core.designsystem.component.AetherDropdownMenu
 import com.aether.player.core.designsystem.component.AetherGlassIconButton
 import com.aether.player.core.designsystem.component.AetherGlassIntensity
+import com.aether.player.core.designsystem.component.AetherModalBottomSheet
+import com.aether.player.core.designsystem.component.AetherSortMenuItem
 import com.aether.player.core.designsystem.component.AppleLiquidGlassBox
 import com.aether.player.core.designsystem.component.AudioQualityMicroBadge
 import com.aether.player.core.designsystem.component.EmptyLibraryState
@@ -224,14 +228,11 @@ fun MusicLibraryScreen(
                     AetherGlassIconButton(onClick = { showSortMenu = true }) {
                         Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "排序")
                     }
-                    DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                    AetherDropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
                         MusicSortOption.entries.forEach { option ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = if (uiState.sortOption == option) "✓ ${option.label}" else option.label,
-                                    )
-                                },
+                            AetherSortMenuItem(
+                                label = option.label,
+                                isSelected = uiState.sortOption == option,
                                 onClick = {
                                     viewModel.setSortOption(option)
                                     showSortMenu = false
@@ -615,10 +616,11 @@ fun MusicLibraryScreen(
     }
 
     trackForPlaylistPicker?.let { track ->
-        ModalBottomSheet(onDismissRequest = { trackForPlaylistPicker = null }) {
+        AetherModalBottomSheet(onDismissRequest = { trackForPlaylistPicker = null }) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -966,9 +968,10 @@ private fun AudioTrackRow(
                     modifier = Modifier.size(20.dp),
                 )
             }
-            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+            AetherDropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                 DropdownMenuItem(
                     text = { Text("下一首播放") },
+                    leadingIcon = { Icon(Icons.Rounded.SkipNext, contentDescription = null) },
                     onClick = {
                         menuExpanded = false
                         onPlayNext()
@@ -976,6 +979,7 @@ private fun AudioTrackRow(
                 )
                 DropdownMenuItem(
                     text = { Text("加入播放队列") },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null) },
                     onClick = {
                         menuExpanded = false
                         onAddToQueue()
@@ -1045,7 +1049,7 @@ internal fun AudioTagEditorDialog(
     var year by remember(track.id) { mutableStateOf(if (track.year > 0) track.year.toString() else "") }
     var trackNum by remember(track.id) { mutableStateOf(if (track.trackNumber > 0) track.trackNumber.toString() else "") }
 
-    AlertDialog(
+    AetherAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("编辑音频标签 (TagLib)") },
         text = {
@@ -1100,7 +1104,7 @@ private fun CreatePlaylistDialog(
     onCreate: (String) -> Unit,
 ) {
     var name by remember { mutableStateOf("") }
-    AlertDialog(
+    AetherAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("新建歌单") },
         text = {

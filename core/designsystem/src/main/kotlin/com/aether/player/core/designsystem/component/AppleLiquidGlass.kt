@@ -34,7 +34,7 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -50,7 +50,9 @@ class AetherBackdropState(
     val layer: GraphicsLayer,
     val overArtwork: Boolean = false,
 ) {
-    var originInRoot by mutableStateOf(Offset.Zero)
+    // Popups and their source have distinct roots. Screen coordinates keep the
+    // sampled region aligned across those windows.
+    var originOnScreen by mutableStateOf(Offset.Zero)
     var hasRecorded by mutableStateOf(false)
 }
 
@@ -68,7 +70,7 @@ fun rememberAetherBackdropState(overArtwork: Boolean = false): AetherBackdropSta
  */
 fun Modifier.aetherBackdropSource(state: AetherBackdropState): Modifier = this
     .onGloballyPositioned { coords ->
-        state.originInRoot = coords.positionInRoot()
+        state.originOnScreen = coords.positionOnScreen()
     }
     .drawWithContent {
         if (size.width >= 1f && size.height >= 1f) {
@@ -217,19 +219,21 @@ internal fun AppleLiquidGlassBackdropLayer(
     // Reserve enough pixels for the maximum touch excursion and blur kernel.
     val margin = if (liquid) kotlin.math.ceil(refractionPx * 1.18f + blurPx * 2f).toInt() else 0
     val prefilter = remember(blurPx) {
-        RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
+        if (blurPx > 0f) RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP) else null
     }
 
     Box(
         modifier = modifier
             .clip(shape)
             .onGloballyPositioned { coords ->
-                myOrigin = coords.positionInRoot()
+                myOrigin = coords.positionOnScreen()
             }
             .layout { measurable, bounds ->
-                // matchParentSize supplies fixed dimensions. Only the optical layer expands.
-                val width = bounds.maxWidth
-                val height = bounds.maxHeight
+                // matchParentSize fixes both dimensions during layout. During a
+                // menu's intrinsic pass the maximum can be Infinity. This purely
+                // decorative layer must contribute no intrinsic size of its own.
+                val width = bounds.minWidth
+                val height = bounds.minHeight
                 val child = measurable.measure(Constraints.fixed(width + 2 * margin, height + 2 * margin))
                 layout(width, height) { child.place(-margin, -margin) }
             }
@@ -240,6 +244,7 @@ internal fun AppleLiquidGlassBackdropLayer(
                 if (visibleWidth >= 2f && visibleHeight >= 2f) {
                     if (liquid) {
                         shader.setFloatUniform("artwork", if (backdropState.overArtwork) 1f else 0f)
+                        shader.setFloatUniform("canvasColor", backdropColor.red, backdropColor.green, backdropColor.blue)
                         shader.setFloatUniform("selector", selector.center.x, selector.center.y,
                             selector.width * 0.5f, selector.height * 0.5f)
                     }
@@ -264,14 +269,14 @@ internal fun AppleLiquidGlassBackdropLayer(
                     val lensEffect = RenderEffect.createRuntimeShaderEffect(shader, "content")
                     // A chained blur expands the filter bounds on some GPUs. An
                     // inner prefilter keeps the lens origin aligned with the clip.
-                    renderEffect = if (liquid) lensEffect.asComposeRenderEffect()
+                    renderEffect = if (liquid || prefilter == null) lensEffect.asComposeRenderEffect()
                     else RenderEffect.createChainEffect(lensEffect, prefilter).asComposeRenderEffect()
                 } else {
                     renderEffect = null
                 }
             }
             .then(
-                if (liquid) Modifier.graphicsLayer {
+                if (liquid && prefilter != null) Modifier.graphicsLayer {
                     renderEffect = prefilter.asComposeRenderEffect()
                 } else Modifier,
             )
@@ -280,8 +285,8 @@ internal fun AppleLiquidGlassBackdropLayer(
                 // never sample as premultiplied black (0, 0, 0, 0) in Light Mode.
                 drawRect(color = backdropColor)
                 if (backdropState.hasRecorded) {
-                    val dx = backdropState.originInRoot.x - myOrigin.x + margin
-                    val dy = backdropState.originInRoot.y - myOrigin.y + margin
+                    val dx = backdropState.originOnScreen.x - myOrigin.x + margin
+                    val dy = backdropState.originOnScreen.y - myOrigin.y + margin
                     translate(left = dx, top = dy) {
                         drawLayer(backdropState.layer)
                     }
@@ -329,7 +334,11 @@ fun AppleLiquidGlassBox(
     }
 
     val liquid = isRefractiveGlass
-    val blurDp = if (liquid) (cornerRadius * 0.072f).coerceIn(1.25.dp, 2.4.dp) else when (intensity) {
+    // Album art is already softened by the player. Only prefilter list glyphs
+    // slightly before the lens distorts them. Acrylic retains its own blur.
+    val blurDp = if (liquid) {
+        if (activeBackdrop?.overArtwork == true) 0.dp else 1.2.dp
+    } else when (intensity) {
         AetherGlassIntensity.SUBTLE -> 6.dp
         AetherGlassIntensity.REGULAR -> 9.dp
         AetherGlassIntensity.PROMINENT -> 11.dp

@@ -1,6 +1,7 @@
 package com.aether.player.core.designsystem.component
 
 import android.os.Build
+import android.view.View
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.CubicBezierEasing
@@ -15,15 +16,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
@@ -31,9 +36,12 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.positionOnScreen
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -65,8 +73,12 @@ data class WindowLaunchBounds(
     val heightPx: Float,
     val cornerRadiusDp: Dp = 18.dp,
 ) {
-    val centerX: Float get() = leftPx + widthPx * 0.5f
-    val centerY: Float get() = topPx + heightPx * 0.5f
+    companion object {
+        val Saver = listSaver<WindowLaunchBounds, Float>(
+            save = { listOf(it.leftPx, it.topPx, it.widthPx, it.heightPx, it.cornerRadiusDp.value) },
+            restore = { WindowLaunchBounds(it[0], it[1], it[2], it[3], it[4].dp) },
+        )
+    }
 }
 
 /**
@@ -74,11 +86,17 @@ data class WindowLaunchBounds(
  * into full-screen player / DSP windows without coupling feature modules to navigation.
  */
 @Stable
-class AetherWindowTransitionState {
+class AetherWindowTransitionState(private val host: View) {
     var originBounds by mutableStateOf<WindowLaunchBounds?>(null)
         private set
 
-    fun captureOrigin(bounds: WindowLaunchBounds) {
+    internal fun captureOrigin(coords: LayoutCoordinates, cornerRadius: Dp) {
+        val hostPosition = IntArray(2)
+        host.getLocationOnScreen(hostPosition)
+        val screenOffset = coords.findRootCoordinates().positionOnScreen() -
+            Offset(hostPosition[0].toFloat(), hostPosition[1].toFloat())
+        val rect = coords.boundsInRoot().translate(screenOffset)
+        val bounds = WindowLaunchBounds(rect.left, rect.top, rect.width, rect.height, cornerRadius)
         if (bounds.widthPx > 1f && bounds.heightPx > 1f) {
             originBounds = bounds
         }
@@ -92,10 +110,12 @@ class AetherWindowTransitionState {
 val LocalWindowTransitionState = compositionLocalOf<AetherWindowTransitionState?> { null }
 
 @Composable
-fun rememberAetherWindowTransitionState(): AetherWindowTransitionState =
-    remember { AetherWindowTransitionState() }
+fun rememberAetherWindowTransitionState(): AetherWindowTransitionState {
+    val host = LocalView.current
+    return remember(host) { AetherWindowTransitionState(host) }
+}
 
-private class MutableRectHolder(var rect: Rect? = null)
+private class LaunchAnchor(var coordinates: LayoutCoordinates? = null)
 
 /**
  * Zero-recomposition launch-origin tracker for list rows, grid cards, file rows, and mini-players.
@@ -109,25 +129,15 @@ fun rememberWindowLaunchAnchor(
     cornerRadius: Dp = 18.dp,
 ): Pair<Modifier, () -> Unit> {
     val transitionState = LocalWindowTransitionState.current
-    val rectHolder = remember { MutableRectHolder() }
-    val trackingModifier = remember(rectHolder) {
-        Modifier.onGloballyPositioned { coords ->
-            rectHolder.rect = coords.boundsInRoot()
-        }
+    val anchor = remember { LaunchAnchor() }
+    val trackingModifier = remember(anchor) {
+        Modifier.onGloballyPositioned { anchor.coordinates = it }
     }
-    val captureAction: () -> Unit = remember(transitionState, rectHolder, cornerRadius) {
+    val captureAction: () -> Unit = remember(transitionState, anchor, cornerRadius) {
         {
-            val rect = rectHolder.rect
-            if (rect != null && transitionState != null) {
-                transitionState.captureOrigin(
-                    WindowLaunchBounds(
-                        leftPx = rect.left,
-                        topPx = rect.top,
-                        widthPx = rect.width,
-                        heightPx = rect.height,
-                        cornerRadiusDp = cornerRadius,
-                    ),
-                )
+            val coordinates = anchor.coordinates
+            if (coordinates != null && coordinates.isAttached) {
+                transitionState?.captureOrigin(coordinates, cornerRadius)
             }
         }
     }
@@ -146,7 +156,7 @@ fun Modifier.aetherPressScale(
     val scale by animateFloatAsState(
         targetValue = if (isPressed) pressedScale else 1f,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
+            dampingRatio = 0.82f,
             stiffness = Spring.StiffnessMedium,
         ),
         label = "aetherPressScale",
@@ -186,16 +196,26 @@ private class MorphingWindowClipShape(
     }
 }
 
-/**
- * GPU-accelerated Container-Transform full-screen window wrapper synced to [AnimatedContentScope.transition].
- *
- * When entering (`PreEnter -> Visible`), smoothly blooms a rounded window directly from the tapped
- * item's [WindowLaunchBounds] into full-screen edge-to-edge layout; when closing (`Visible -> PostExit`),
- * collapses the full-screen window gracefully back toward that origin item.
- *
- * Once settled (`progress >= 0.999f`), removes clipping and identity transforms so steady-state
- * audio/video playback incurs zero extra GPU layer overhead.
- */
+// The visible frame follows the tapped item. Scaling the content uniformly inside
+// that frame avoids squashing text or artwork when the source is a very wide row.
+internal fun WindowLaunchBounds.frameAt(size: Size, progress: Float): Rect {
+    val w = size.width
+    val h = size.height
+    val p = progress.coerceIn(0f, 1f)
+    val fallback = widthPx <= 1f || heightPx <= 1f || leftPx >= w || topPx >= h
+    val start = if (fallback) {
+        Rect(w * 0.12f, h * 0.74f, w * 0.88f, h * 0.88f)
+    } else {
+        Rect(leftPx, topPx, leftPx + widthPx, topPx + heightPx).intersect(Rect(0f, 0f, w, h))
+    }
+    // Width leads height slightly as the source opens into a card.
+    val x = p + 0.42f * p * (1f - p)
+    return Rect(
+        lerp(start.left, 0f, x), lerp(start.top, 0f, p),
+        lerp(start.right, w, x), lerp(start.bottom, h, p),
+    )
+}
+
 @Composable
 fun AnimatedContentScope.AetherExpandingWindowContainer(
     modifier: Modifier = Modifier,
@@ -204,120 +224,79 @@ fun AnimatedContentScope.AetherExpandingWindowContainer(
     content: @Composable () -> Unit,
 ) {
     val transitionState = LocalWindowTransitionState.current
-    val density = LocalDensity.current
-    // Snapshot origin bounds once when this route enters so exit collapses back to the same anchor
-    val origin = remember { transitionState?.originBounds }
+    // Each back-stack entry owns its anchor. Returning from DSP must restore the
+    // player in place instead of opening it again out of the equalizer button.
+    val origin = rememberSaveable(saver = WindowLaunchBounds.Saver) {
+        transitionState?.originBounds ?: WindowLaunchBounds(0f, 0f, 0f, 0f, 28.dp)
+    }
+    var presented by rememberSaveable { mutableStateOf(false) }
+    val opening = remember { !presented }
+    LaunchedEffect(Unit) {
+        presented = true
+        if (transitionState?.originBounds === origin) transitionState.clearOrigin()
+    }
 
-    val flexWindow = com.aether.player.core.designsystem.theme.isRefractiveGlass && !containsHardwareSurfaceView
     val progress by transition.animateFloat(
         transitionSpec = {
-            when {
-                flexWindow && (EnterExitState.PreEnter isTransitioningTo EnterExitState.Visible) ->
-                    spring(dampingRatio = 0.74f, stiffness = 430f)
-                EnterExitState.PreEnter isTransitioningTo EnterExitState.Visible ->
-                    tween(
-                        durationMillis = AETHER_WINDOW_OPEN_DURATION_MS,
-                        easing = AetherEmphasizedDecelerate,
-                    )
-                EnterExitState.Visible isTransitioningTo EnterExitState.PostExit ->
-                    tween(
-                        durationMillis = AETHER_WINDOW_CLOSE_DURATION_MS,
-                        easing = AetherEmphasizedAccelerate,
-                    )
-                else -> spring(
-                    dampingRatio = 0.88f,
-                    stiffness = Spring.StiffnessMediumLow,
-                )
+            if (containsHardwareSurfaceView) {
+                if (targetState == EnterExitState.Visible) {
+                    tween(AETHER_WINDOW_OPEN_DURATION_MS, easing = AetherEmphasizedDecelerate)
+                } else {
+                    tween(AETHER_WINDOW_CLOSE_DURATION_MS, easing = AetherEmphasizedAccelerate)
+                }
+            } else if (targetState == EnterExitState.Visible) {
+                spring(dampingRatio = 0.87f, stiffness = 350f, visibilityThreshold = 0.001f)
+            } else {
+                tween(AETHER_WINDOW_CLOSE_DURATION_MS, easing = AetherEmphasizedAccelerate)
             }
         },
-        label = "aetherWindowExpandProgress",
+        label = "windowProgress",
     ) { state ->
         when (state) {
-            EnterExitState.PreEnter -> 0f
+            EnterExitState.PreEnter -> if (opening) 0f else 1f
             EnterExitState.Visible -> 1f
             EnterExitState.PostExit -> if (collapseOnExit) 0f else 1f
         }
     }
-
-    val settled = if (flexWindow) progress == 1f else progress >= 0.999f
-    val allowRoundedClip = !containsHardwareSurfaceView || Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-    val defaultCornerPx = with(density) { 26.dp.toPx() }
-    val maxShadowPx = with(density) { 18.dp.toPx() }
-
+    val allowClip = !containsHardwareSurfaceView || Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .graphicsLayer {
-                if (settled) {
-                    alpha = 1f
-                    scaleX = 1f
-                    scaleY = 1f
-                    translationX = 0f
-                    translationY = 0f
-                    shadowElevation = 0f
-                    clip = false
-                    return@graphicsLayer
-                }
-
-                val p = progress.coerceIn(0f, 1f)
-                val fullW = size.width.coerceAtLeast(1f)
-                val fullH = size.height.coerceAtLeast(1f)
-
-                val anchorLeft = origin?.leftPx?.coerceIn(0f, fullW * 0.85f) ?: (fullW * 0.08f)
-                val anchorTop = origin?.topPx?.coerceIn(0f, fullH * 0.90f) ?: (fullH * 0.72f)
-                val anchorW = origin?.widthPx?.coerceIn(fullW * 0.28f, fullW) ?: (fullW * 0.84f)
-                val anchorH = origin?.heightPx?.coerceIn(fullH * 0.07f, fullH * 0.55f) ?: (fullH * 0.14f)
-                val startCornerPx = origin?.let { with(density) { it.cornerRadiusDp.toPx() } } ?: defaultCornerPx
-
-                val anchorCenterX = anchorLeft + anchorW * 0.5f
-                val anchorCenterY = anchorTop + anchorH * 0.5f
-
-                // Smoothly reveal opacity early so the blooming window reads as a crisp solid card
-                alpha = (p / 0.24f).coerceIn(0f, 1f)
-
-                if (allowRoundedClip) {
-                    // True container-transform expanding rounded window bounds + subtle internal zoom
-                    val curLeft = lerp(anchorLeft, 0f, p)
-                    val curTop = lerp(anchorTop, 0f, p)
-                    val curW = lerp(anchorW, fullW, p)
-                    val curH = lerp(anchorH, fullH, p)
-                    val curCorner = lerp(startCornerPx.coerceAtLeast(defaultCornerPx * 0.65f), 0f, p)
-
-                    // Gentle content scale centered on the tapped item while the rounded window blooms out
-                    val settle = if (flexWindow) (progress - 1f).coerceIn(0f, 0.04f) else 0f
-                    val contentScale = lerp(0.94f, 1f, p) + settle * 0.55f
-                    val pivotX = (anchorCenterX / fullW).coerceIn(0.08f, 0.92f)
-                    val pivotY = (anchorCenterY / fullH).coerceIn(0.08f, 0.92f)
-
-                    transformOrigin = TransformOrigin(pivotX, pivotY)
-                    scaleX = contentScale
-                    scaleY = contentScale
-                    translationX = 0f
-                    translationY = 0f
-                    shadowElevation = lerp(maxShadowPx, 0f, p)
-                    shape = MorphingWindowClipShape(
-                        leftPx = curLeft,
-                        topPx = curTop,
-                        widthPx = curW,
-                        heightPx = curH,
-                        cornerRadiusPx = curCorner,
-                    )
-                    clip = true
-                } else {
-                    // API 26-32 hardware SurfaceView safe path: origin-anchored zoom without rounded SurfaceView hole
-                    val startScale = (anchorW / fullW).coerceIn(0.48f, 0.88f)
-                    val curScale = lerp(startScale, 1f, p)
-                    val pivotX = (anchorCenterX / fullW).coerceIn(0.1f, 0.9f)
-                    val pivotY = (anchorCenterY / fullH).coerceIn(0.1f, 0.9f)
-                    transformOrigin = TransformOrigin(pivotX, pivotY)
-                    scaleX = curScale
-                    scaleY = curScale
-                    translationX = 0f
-                    translationY = lerp((anchorCenterY - fullH * 0.5f) * 0.18f, 0f, p)
-                    clip = false
-                }
-            },
-    ) {
-        content()
-    }
+        modifier.fillMaxSize().graphicsLayer {
+            // Read the animation only in the layer, never recompose the player per frame.
+            val p = progress.coerceIn(0f, 1f)
+            if (p == 1f || size.isEmpty()) {
+                alpha = 1f
+                scaleX = 1f
+                scaleY = 1f
+                translationX = 0f
+                translationY = 0f
+                shadowElevation = 0f
+                clip = false
+                return@graphicsLayer
+            }
+            val frame = origin.frameAt(size, p)
+            val scale = maxOf(frame.width / size.width, frame.height / size.height, 0.38f)
+            alpha = (p / 0.26f).coerceIn(0f, 1f)
+            transformOrigin = TransformOrigin.Center
+            scaleX = scale
+            scaleY = scale
+            translationX = frame.center.x - size.width * 0.5f
+            translationY = frame.center.y - size.height * 0.5f
+            // Older SurfaceViews cannot reliably track a rounded clip.
+            clip = allowClip
+            if (allowClip) {
+                val width = frame.width / scale
+                val height = frame.height / scale
+                val radius = lerp(origin.cornerRadiusDp.toPx(), 32.dp.toPx(), p) *
+                    ((1f - p) / 0.28f).coerceIn(0f, 1f)
+                shadowElevation = 12.dp.toPx() * (1f - p)
+                shape = MorphingWindowClipShape(
+                    leftPx = (size.width - width) * 0.5f,
+                    topPx = (size.height - height) * 0.5f,
+                    widthPx = width,
+                    heightPx = height,
+                    cornerRadiusPx = minOf(radius / scale, width / 2f, height / 2f),
+                )
+            }
+        },
+    ) { content() }
 }

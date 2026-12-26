@@ -55,7 +55,29 @@ data class LyricsDocument(
     val source: String,
     val offsetMs: Long = 0L,
     val isSynced: Boolean = true,
-)
+) {
+    // Providers supply lines in timestamp order. Use the same offset in both directions.
+    fun activeLineIndex(positionMs: Long, userOffsetMs: Long = 0L): Int {
+        if (!isSynced || lines.isEmpty()) return -1
+        val adjustedPos = positionMs + offsetMs + userOffsetMs
+        var low = 0
+        var high = lines.lastIndex
+        var result = -1
+        while (low <= high) {
+            val mid = (low + high) ushr 1
+            if (lines[mid].startTimeMs <= adjustedPos) {
+                result = mid
+                low = mid + 1
+            } else {
+                high = mid - 1
+            }
+        }
+        return result
+    }
+
+    fun seekPositionMs(line: LyricsLine, userOffsetMs: Long = 0L): Long =
+        (line.startTimeMs - offsetMs - userOffsetMs).coerceAtLeast(0L)
+}
 
 @Serializable
 data class SubtitleStyle(

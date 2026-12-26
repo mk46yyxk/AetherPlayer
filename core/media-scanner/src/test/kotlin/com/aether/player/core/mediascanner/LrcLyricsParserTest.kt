@@ -40,6 +40,19 @@ class LrcLyricsParserTest {
     }
 
     @Test
+    fun `manual offset and line seeking stay in sync at start and exact boundaries`() {
+        val doc = LrcLyricsParser.parse("[offset:250]\n[00:00.20]A\n[00:04.00]B", source = "test")
+        assertEquals(0L, doc.seekPositionMs(doc.lines.first(), 500L))
+        val time = doc.seekPositionMs(doc.lines.last(), -500L)
+        assertEquals(4_250L, time)
+        assertEquals(0, doc.activeLineIndex(time - 1, -500L))
+        assertEquals(1, doc.activeLineIndex(time, -500L))
+        assertEquals(-1, doc.activeLineIndex(0, -500L))
+        assertEquals(-1, doc.copy(isSynced = false).activeLineIndex(time))
+        assertEquals(-1, doc.copy(lines = emptyList()).activeLineIndex(time))
+    }
+
+    @Test
     fun `decodes GB18030 Chinese LRC bytes cleanly`() {
         val sample = "[00:05.20]月光洒在无损音轨上"
         val gbkBytes = sample.toByteArray(Charset.forName("GB18030"))

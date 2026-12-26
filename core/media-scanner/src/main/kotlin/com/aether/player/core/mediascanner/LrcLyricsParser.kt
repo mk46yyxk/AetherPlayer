@@ -93,23 +93,8 @@ object LrcLyricsParser {
         )
     }
 
-    fun findActiveLineIndex(document: LyricsDocument, positionMs: Long): Int {
-        if (!document.isSynced || document.lines.isEmpty()) return -1
-        val adjustedPos = positionMs + document.offsetMs
-        var low = 0
-        var high = document.lines.lastIndex
-        var result = -1
-        while (low <= high) {
-            val mid = (low + high) ushr 1
-            if (document.lines[mid].startTimeMs <= adjustedPos) {
-                result = mid
-                low = mid + 1
-            } else {
-                high = mid - 1
-            }
-        }
-        return result
-    }
+    fun findActiveLineIndex(document: LyricsDocument, positionMs: Long): Int =
+        document.activeLineIndex(positionMs)
 
     private fun parseEnhancedWords(body: String): List<LyricsWord> {
         val matches = wordTagRegex.findAll(body).toList()

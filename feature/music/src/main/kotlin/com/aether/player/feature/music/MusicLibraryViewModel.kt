@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -89,7 +90,8 @@ class MusicLibraryViewModel @Inject constructor(
             playbackController.playbackState
                 .map { (it.currentMedia as? PlayableMedia.Audio)?.track }
                 .distinctUntilChanged { a, b -> a?.id == b?.id }
-                .collect { track ->
+                .collectLatest { track ->
+                    _lyricsDocument.value = null
                     _lyricsUserOffsetMs.value = 0L
                     _lyricsDocument.value = if (track != null) {
                         lyricsResolver.resolve(track)
