@@ -17,6 +17,8 @@ import com.aether.player.core.model.SleepTimerState
 import com.aether.player.core.playerapi.LyricsResolver
 import com.aether.player.core.playerapi.PlaybackController
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +28,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -78,6 +81,12 @@ class MusicLibraryViewModel @Inject constructor(
 
     val playbackState: StateFlow<PlaybackState> = playbackController.playbackState
     val sleepTimerState: StateFlow<SleepTimerState> = playbackController.sleepTimerState
+
+    // Queue entries are snapshots. Observe library changes while the player is
+    // on screen so the heart also follows edits made outside this screen.
+    val favoriteTrackIds: Flow<Set<String>> = musicRepository.observeFavoriteTracks()
+        .map { favorites -> favorites.mapTo(mutableSetOf()) { it.id } }
+        .flowOn(Dispatchers.Default)
 
     private val allTracksFlow = musicRepository.observeAllTracks()
     private val playlistsFlow = playlistRepository.observePlaylists()

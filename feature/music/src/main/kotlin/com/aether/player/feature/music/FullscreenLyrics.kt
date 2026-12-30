@@ -1,79 +1,84 @@
 package com.aether.player.feature.music
 
 import androidx.activity.compose.LocalActivity
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.FormatAlignCenter
+import androidx.compose.material.icons.automirrored.rounded.FormatAlignLeft
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.aether.player.core.designsystem.component.AetherGlassIconButton
-import com.aether.player.core.designsystem.component.AppleLiquidGlassBox
-import com.aether.player.core.designsystem.theme.LocalIsDarkTheme
-import com.aether.player.core.designsystem.theme.isLiquidGlassStyle
 import com.aether.player.core.model.LyricsDocument
+import com.aether.player.core.model.PlayableMedia
+import com.aether.player.core.model.PlaybackState
+import kotlinx.coroutines.delay
 
 @Composable
 internal fun FullscreenLyrics(
-    accent: Color?,
-    title: String,
-    artist: String,
+    playback: State<PlaybackState>,
+    viewModel: MusicLibraryViewModel,
+    ink: Color,
+    artwork: @Composable (Modifier) -> Unit,
     document: LyricsDocument?,
-    positionMs: Long,
     userOffsetMs: Long,
     fontSizeSp: Float,
+    centered: Boolean,
     onClose: () -> Unit,
-    onSeekToMs: (Long) -> Unit,
-    onAdjustOffset: (Long) -> Unit,
-    onResetOffset: () -> Unit,
-    onCycleFontSize: () -> Unit,
+    onSettings: () -> Unit,
+    onQueue: () -> Unit,
 ) {
     val window = LocalActivity.current?.window
     val view = LocalView.current
@@ -92,201 +97,166 @@ internal fun FullscreenLyrics(
         }
     }
 
-    val colors = MaterialTheme.colorScheme
-    val highlight = lyricHighlight(accent ?: colors.primary, LocalIsDarkTheme.current)
-    Column(
+    // Avoid rebuilding the header and controls on each 200 ms position tick.
+    val media by remember(playback) { derivedStateOf { playback.value.currentMedia } }
+    val playing by remember(playback) { derivedStateOf { playback.value.isPlaying } }
+    val speed by remember(playback) { derivedStateOf { playback.value.playbackSpeed } }
+    val position = remember(playback) { { playback.value.positionMs } }
+    val timeline: @Composable (Modifier) -> Unit = {
+        PlaybackTimeline(playback.value, ink, true, viewModel::seekTo, it)
+    }
+    val track = (media as? PlayableMedia.Audio)?.track
+    val controls = Modifier.widthIn(max = 500.dp).fillMaxWidth().padding(horizontal = 24.dp)
+    BoxWithConstraints(
         Modifier.fillMaxSize()
             .clickable(interactionSource = null, indication = null, onClickLabel = "返回封面", onClick = onClose)
-            .safeDrawingPadding()
+            .windowInsetsPadding(WindowInsets.displayCutout)
             .padding(vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
-            AetherGlassIconButton(
-                onClick = onClose,
-                useDynamicBackdrop = true,
-                modifier = Modifier.align(Alignment.CenterStart),
+        val short = maxHeight < 420.dp && maxWidth > 470.dp
+        Column(Modifier.widthIn(max = 752.dp).fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "返回封面")
-            }
-            Column(Modifier.padding(horizontal = 52.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (artist.isNotBlank()) {
-                    Text(artist, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                artwork(Modifier.size(if (short) 40.dp else 48.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        media?.title ?: "正在播放",
+                        style = MaterialTheme.typography.titleMedium, color = ink,
+                        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!track?.artist.isNullOrBlank()) {
+                        Text(
+                            track?.artist.orEmpty(), style = MaterialTheme.typography.bodyMedium,
+                            color = ink.copy(alpha = 0.72f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                AetherGlassIconButton(onClick = onClose, useDynamicBackdrop = true) {
+                    Icon(Icons.Rounded.KeyboardArrowDown, "返回封面", tint = ink)
                 }
             }
-        }
-
-        if (document == null || document.lines.isEmpty()) {
-            Column(
-                Modifier.weight(1f).padding(horizontal = 24.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text("暂无歌词", style = MaterialTheme.typography.headlineSmall)
-                Spacer(Modifier.height(10.dp))
-                Text("支持同名 .lrc 文件和内嵌歌词", color = colors.onSurfaceVariant)
-                Spacer(Modifier.height(28.dp))
-                Text("轻点返回封面", style = MaterialTheme.typography.labelLarge, color = highlight)
-            }
-            return@Column
-        }
-
-        val activeIndex = document.activeLineIndex(positionMs, userOffsetMs)
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            // A proportional leading inset keeps the active line in the same reading band
-            // for the first and last lines, translations and multi-line verses alike.
-            val top = if (document.isSynced) maxHeight * 0.40f else maxHeight * 0.09f
-            val bottom = if (document.isSynced) maxHeight - top else top
-            key(document) {
-                val list = rememberLazyListState(initialFirstVisibleItemIndex = activeIndex.coerceAtLeast(0))
-                LaunchedEffect(activeIndex) {
-                    if (document.isSynced) list.animateScrollToItem(activeIndex.coerceAtLeast(0))
-                }
-                LazyColumn(
-                    state = list,
-                    modifier = Modifier.fillMaxSize()
-                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                        .drawWithCache {
-                            val mask = Brush.verticalGradient(
-                                0f to Color.Transparent, 0.09f to Color.Black,
-                                0.91f to Color.Black, 1f to Color.Transparent,
-                            )
-                            onDrawWithContent {
-                                drawContent()
-                                drawRect(mask, blendMode = BlendMode.DstIn)
-                            }
-                        },
-                    contentPadding = PaddingValues(top = top, bottom = bottom, start = 20.dp, end = 20.dp),
-                ) {
-                    itemsIndexed(document.lines) { index, line ->
-                        val active = index == activeIndex
-                        val ink by animateColorAsState(
-                            targetValue = when {
-                                active -> highlight
-                                document.isSynced -> colors.onSurface.copy(alpha = 0.68f)
-                                else -> colors.onSurface
-                            },
-                            animationSpec = tween(210),
-                            label = "lyricInk",
+            Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
+                key(media?.id) {
+                    if (document == null || document.lines.isEmpty()) {
+                        EmptyLyrics(ink)
+                    } else {
+                        LyricViewport(
+                            document = document,
+                            positionMs = position,
+                            playing = playing,
+                            playbackSpeed = speed,
+                            userOffsetMs = userOffsetMs,
+                            fontSizeSp = fontSizeSp,
+                            ink = ink,
+                            centered = centered,
+                            onClose = onClose,
+                            onSeek = viewModel::seekTo,
                         )
-                        val scale by animateFloatAsState(
-                            targetValue = if (!document.isSynced || active) 1f else 0.92f,
-                            animationSpec = spring(dampingRatio = 0.88f, stiffness = 400f),
-                            label = "lyricFocus",
-                        )
-                        Column(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                                .combinedClickable(
-                                    onClickLabel = "返回封面",
-                                    onClick = onClose,
-                                    onLongClickLabel = if (document.isSynced) "跳转到此句" else null,
-                                    onLongClick = if (document.isSynced) {
-                                        { onSeekToMs(document.seekPositionMs(line, userOffsetMs)) }
-                                    } else null,
-                                )
-                                .graphicsLayer {
-                                    scaleX = scale
-                                    scaleY = scale
-                                }
-                                .padding(vertical = 12.dp, horizontal = 4.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text(
-                                line.text,
-                                fontSize = (fontSizeSp + 2f).sp,
-                                lineHeight = (fontSizeSp * 1.45f).sp,
-                                fontWeight = when {
-                                    active -> FontWeight.Bold
-                                    document.isSynced -> FontWeight.SemiBold
-                                    else -> FontWeight.Medium
-                                },
-                                color = ink,
-                                textAlign = TextAlign.Center,
-                            )
-                            line.translation?.takeIf { it.isNotBlank() }?.let { translation ->
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    translation, color = ink, textAlign = TextAlign.Center,
-                                    fontSize = (fontSizeSp - 4f).sp, lineHeight = (fontSizeSp * 1.2f).sp,
-                                )
-                            }
-                        }
                     }
                 }
             }
-        }
-
-        Text(
-            if (document.isSynced) "轻点返回封面 · 长按歌词跳转" else "轻点返回封面",
-            style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
-            modifier = Modifier.padding(vertical = 8.dp),
-        )
-        val controls: @Composable () -> Unit = {
-            LyricsControls(document, userOffsetMs, onAdjustOffset, onResetOffset, onCycleFontSize)
-        }
-        if (isLiquidGlassStyle) {
-            AppleLiquidGlassBox(
-                shape = RoundedCornerShape(28.dp),
-                cornerRadius = 28.dp,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            ) { controls() }
-        } else {
-            controls()
+            if (short) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onSettings) { Icon(Icons.Rounded.Tune, "歌词设置", tint = ink) }
+                    IconButton(onClick = viewModel::skipToPrevious) { Icon(Icons.Rounded.SkipPrevious, "上一首", Modifier.size(28.dp).playerElement(PlayerElement.Previous), tint = ink) }
+                    PlayPauseButton(playing, ink, true, viewModel::togglePlayPause)
+                    IconButton(onClick = viewModel::skipToNext) { Icon(Icons.Rounded.SkipNext, "下一首", Modifier.size(28.dp).playerElement(PlayerElement.Next), tint = ink) }
+                    timeline(Modifier.weight(1f))
+                    IconButton(onClick = onQueue) { Icon(Icons.AutoMirrored.Rounded.QueueMusic, "播放队列", tint = ink) }
+                }
+            } else {
+                timeline(controls)
+                PlaybackTransport(
+                    playing, viewModel, ink, compact = true,
+                    modifier = controls, onLyricSettings = onSettings, onShowQueue = onQueue,
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun LyricsControls(
-    document: LyricsDocument,
-    userOffsetMs: Long,
+private fun EmptyLyrics(ink: Color) {
+    // A new track briefly has no document while its local file is being read.
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(320)
+        visible = true
+    }
+    AnimatedVisibility(visible, enter = fadeIn(tween(220))) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(Icons.Rounded.Lyrics, null, Modifier.size(40.dp), tint = ink.copy(alpha = 0.55f))
+            Spacer(Modifier.height(16.dp))
+            Text("暂无歌词", style = MaterialTheme.typography.titleLarge, color = ink)
+            Spacer(Modifier.height(8.dp))
+            Text("支持同名 .lrc 文件和内嵌歌词", color = ink.copy(alpha = 0.75f))
+        }
+    }
+}
+
+@Composable
+internal fun LyricSettings(
+    document: LyricsDocument?,
+    offsetMs: Long,
+    fontSizeSp: Float,
+    centered: Boolean,
+    onChangeSize: (Float) -> Unit,
+    onChangeAlignment: () -> Unit,
     onAdjustOffset: (Long) -> Unit,
     onResetOffset: () -> Unit,
-    onCycleFontSize: () -> Unit,
+    onDone: () -> Unit,
 ) {
-    val conciseSource = remember(document.source) {
-        document.source.substringBefore(" (").ifBlank { "歌词" }
-    }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 6.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
+    Column(
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (document.isSynced) {
-            TextButton(
-                onClick = { onAdjustOffset(-500L) },
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-            ) {
-                Text("-0.5s", maxLines = 1, softWrap = false)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("歌词设置", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            TextButton(onClick = onDone) { Text("完成") }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("字号", Modifier.weight(1f))
+            IconButton(onClick = { onChangeSize(fontSizeSp - 2f) }, enabled = fontSizeSp > 16f) {
+                Icon(Icons.Rounded.Remove, "减小字号")
             }
-            TextButton(
-                onClick = onResetOffset,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                modifier = Modifier.weight(1f, fill = false),
-            ) {
+            Text("${fontSizeSp.toInt()}", modifier = Modifier.padding(horizontal = 8.dp))
+            IconButton(onClick = { onChangeSize(fontSizeSp + 2f) }, enabled = fontSizeSp < 30f) {
+                Icon(Icons.Rounded.Add, "增大字号")
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("对齐方式", Modifier.weight(1f))
+            TextButton(onClick = onChangeAlignment) {
+                Icon(if (centered) Icons.Rounded.FormatAlignCenter else Icons.AutoMirrored.Rounded.FormatAlignLeft, null)
+                Text(if (centered) "居中" else "靠左", modifier = Modifier.padding(start = 8.dp))
+            }
+        }
+        if (document?.isSynced == true && document.lines.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("歌词时间偏移", Modifier.weight(1f))
+                TextButton(onClick = onResetOffset, enabled = offsetMs != 0L) { Text("重置") }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { onAdjustOffset(-500L) }, enabled = offsetMs > -15_000L) {
+                    Text("−0.5 s", maxLines = 1)
+                }
                 Text(
-                    text = if (userOffsetMs == 0L) conciseSource else "${userOffsetMs / 1000f}s",
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    "${if (offsetMs > 0) "+" else ""}${offsetMs / 1000f} s",
+                    modifier = Modifier.weight(1f), textAlign = TextAlign.Center, maxLines = 1,
                 )
+                TextButton(onClick = { onAdjustOffset(500L) }, enabled = offsetMs < 15_000L) {
+                    Text("+0.5 s", maxLines = 1)
+                }
             }
-            TextButton(
-                onClick = { onAdjustOffset(500L) },
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-            ) {
-                Text("+0.5s", maxLines = 1, softWrap = false)
-            }
+            Text(
+                "轻点歌词返回封面，长按跳到对应位置",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
-        TextButton(
-            onClick = onCycleFontSize,
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-        ) {
-            Text("字号", maxLines = 1, softWrap = false)
-        }
+        Spacer(Modifier.height(8.dp))
     }
 }

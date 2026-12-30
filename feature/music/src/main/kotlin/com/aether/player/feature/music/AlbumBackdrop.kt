@@ -3,31 +3,34 @@ package com.aether.player.feature.music
 import android.content.Context
 import android.graphics.Bitmap
 import android.os.Build
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.palette.graphics.Palette
 import coil3.imageLoader
 import coil3.request.ImageRequest
@@ -36,6 +39,8 @@ import coil3.request.allowHardware
 import coil3.size.Precision
 import coil3.toBitmap
 import com.aether.player.core.designsystem.theme.LocalIsDarkTheme
+import com.aether.player.core.designsystem.theme.isLiquidGlassStyle
+import com.aether.player.core.designsystem.theme.isRefractiveGlass
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -119,54 +124,71 @@ private fun blurLegacyThumbnail(context: Context, bitmap: Bitmap): ImageBitmap? 
     }
 }.getOrNull()
 
+// Both pages share one sampled background. Only this layer changes focus;
+// neither the text nor glass controls are part of the blur input.
 @Composable
-internal fun LyricsBackdrop(visible: Boolean, artwork: AlbumBackdrop?) {
+internal fun PlayerBackdrop(lyrics: Boolean, artwork: AlbumBackdrop?) {
     val colors = MaterialTheme.colorScheme
     val dark = LocalIsDarkTheme.current
-    AnimatedVisibility(visible, enter = fadeIn(tween(280)), exit = fadeOut(tween(230))) {
-        // A solid underlay prevents the sharp cover showing through while two
-        // translucent frames crossfade. Glass controls sample this layer too.
-        Crossfade(
-            targetState = artwork,
-            modifier = Modifier.fillMaxSize().background(colors.surface),
-            animationSpec = tween(620),
-            label = "lyricsArtwork",
-        ) { album ->
-            val base = album?.ambient ?: colors.primary
-            val accent = album?.accent ?: colors.tertiary
-            val scrim = lyricScrimAlpha(album?.dominant ?: base, dark)
-            Box(
-                Modifier.fillMaxSize().background(base).drawWithCache {
-                    val wash = Brush.linearGradient(
-                        colors = listOf(accent.copy(alpha = 0.72f), base.copy(alpha = 0.12f), base.copy(alpha = 0.76f)),
-                        start = Offset(size.width, 0f),
-                        end = Offset(0f, size.height),
-                    )
-                    val contrast = Brush.verticalGradient(
-                        listOf(
-                            colors.surface.copy(alpha = scrim + 0.05f),
-                            colors.surface.copy(alpha = scrim),
-                            colors.surface.copy(alpha = scrim + 0.14f),
-                        ),
-                    )
-                    onDrawWithContent {
-                        drawContent()
-                        drawRect(wash)
-                        drawRect(contrast)
-                    }
-                },
-            ) {
-                album?.thumbnail?.let { image ->
-                    val gaussian = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        Modifier.blur(76.dp)
-                    } else Modifier
-                    Image(
-                        bitmap = image,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize().then(gaussian),
-                    )
+    val glass = isLiquidGlassStyle
+    val liquid = isRefractiveGlass
+    val mix by animateFloatAsState(if (lyrics) 1f else 0f, tween(430), label = "lyricsDepth")
+    Crossfade(
+        targetState = artwork,
+        modifier = Modifier.fillMaxSize().background(colors.surface),
+        animationSpec = tween(620),
+        label = "albumAtmosphere",
+    ) { album ->
+        val base = album?.ambient ?: colors.primary
+        val accent = album?.accent ?: colors.tertiary
+        val scrim = lyricScrimAlpha(album?.dominant ?: base, dark)
+        Box(
+            Modifier.fillMaxSize().background(base).drawWithCache {
+                val wash = Brush.linearGradient(
+                    colors = listOf(accent.copy(alpha = 0.68f), base.copy(alpha = 0.10f), base.copy(alpha = 0.72f)),
+                    start = Offset(size.width, 0f),
+                    end = Offset(0f, size.height),
+                )
+                // The centre is covered by the artwork in portrait. Protect
+                // both halves in landscape, where the title sits beside it.
+                val floor = if (glass) scrim.coerceAtLeast(0.56f) else 0.86f
+                // Interpolate one mask. Two translucent masks stacked halfway
+                // through the transition create an unwanted flash of album colour.
+                val centre = if (glass && size.height > size.width) 0.24f else floor
+                fun shade(cover: Float, lyrics: Float) = colors.surface.copy(alpha = lerp(cover, lyrics, mix))
+                val mask = Brush.verticalGradient(
+                    0f to shade(floor + 0.06f, scrim + 0.08f),
+                    0.30f to shade(centre, scrim + 0.032f),
+                    0.56f to shade(floor, scrim),
+                    1f to shade((floor + 0.14f).coerceAtMost(1f), scrim + 0.12f),
+                )
+                onDrawWithContent {
+                    drawContent()
+                    drawRect(wash)
+                    drawRect(mask)
                 }
+            },
+        ) {
+            album?.thumbnail?.let { image ->
+                // Blur a quarter-size layer, then enlarge it behind the UI.
+                // The thumbnail is only 128 px. Cover art and type stay native.
+                val reduction = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 4f else 1f
+                Image(
+                    bitmap = image,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.align(Alignment.Center).fillMaxSize(1f / reduction).graphicsLayer {
+                        alpha = if (glass) 1f else mix
+                        // Cover fractional pixels at the edges after integer measurement.
+                        scaleX = reduction * (1.01f + 0.12f * mix)
+                        scaleY = scaleX
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            val initial = if (liquid) 22f else 42f
+                            val radius = lerp(initial, 76f, mix).dp.toPx() / reduction
+                            renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
+                        }
+                    },
+                )
             }
         }
     }
